@@ -15,6 +15,7 @@ import '../widgets/desktop_shell_scope.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/mine/classic_mine_entries.dart';
+import '../widgets/mine/fanqie_account_card.dart';
 import '../widgets/mine/classic_mine_heatmap.dart';
 import '../widgets/mine/classic_mine_summary.dart';
 import '../widgets/mine/classic_mine_top_books.dart';
@@ -208,6 +209,8 @@ class _MinePageState extends State<MinePage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
+                                      const FanqieAccountCard(),
+                                      const SizedBox(height: 12),
                                       ClassicMineSummary(
                                         stats: _stats,
                                         today: today,
@@ -253,6 +256,8 @@ class _MinePageState extends State<MinePage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           desktopTopBar,
+                          const FanqieAccountCard(),
+                          const SizedBox(height: 12),
                           ClassicMineSummary(stats: _stats, today: today),
                           ClassicMineHeatmap(stats: _stats, today: today),
                           ClassicMineTopBooks(
@@ -299,6 +304,16 @@ class _MinePageState extends State<MinePage> {
               key: const PageStorageKey('my-page-classic'),
               padding: EdgeInsets.only(bottom: homeBottomClearance(context)),
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    homeGutter,
+                    8,
+                    homeGutter,
+                    0,
+                  ),
+                  child: const FanqieAccountCard(),
+                ),
+                const SizedBox(height: 12),
                 ClassicMineSummary(stats: _stats, today: today),
                 if (phone) const ClassicMinePrimaryTools(),
                 ClassicMineHeatmap(stats: _stats, today: today),
@@ -361,6 +376,8 @@ class _MinePageState extends State<MinePage> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   const _LocalIdentityPanel(),
+                                  const SizedBox(height: 12),
+                                  const FanqieAccountCard(),
                                   SizedBox(height: style.sectionGap),
                                   statsEntry,
                                 ],
@@ -393,6 +410,8 @@ class _MinePageState extends State<MinePage> {
                     const SizedBox(height: 16),
                   ],
                   const _LocalIdentityPanel(),
+                  const SizedBox(height: 12),
+                  const FanqieAccountCard(),
                   SizedBox(height: style.sectionGap),
                   statsEntry,
                   SizedBox(height: style.entryGap),
@@ -436,6 +455,8 @@ class _MinePageState extends State<MinePage> {
             ).copyWith(bottom: DockLayout.scrollPaddingOf(context)),
             children: [
               const _LocalIdentityPanel(),
+              const SizedBox(height: 12),
+              const FanqieAccountCard(),
               SizedBox(height: style.sectionGap),
               FeatureEntry(
                 key: const ValueKey('mine-statistics'),

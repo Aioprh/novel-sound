@@ -13,6 +13,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,6 +33,9 @@ class FanqieAuthStore {
   bool _loaded = false;
   Future<String?>? _loginFlight;
 
+  /// 登录态变化通知：登录/退出/首次加载后更新，供界面卡片实时刷新。
+  final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(false);
+
   Future<void> _ensureLoaded() async {
     if (_loaded) return;
     _loaded = true;
@@ -43,6 +47,7 @@ class FanqieAuthStore {
       _cookie = null;
       _nickname = null;
     }
+    loggedIn.value = _cookie != null;
   }
 
   /// Cached cookie without opening any UI. Null when not signed in.
@@ -120,6 +125,7 @@ class FanqieAuthStore {
     } catch (_) {
       // Session still works in-memory for this run if disk write fails.
     }
+    loggedIn.value = true;
   }
 
   /// Convenience for callers that must have a session: returns the cached
@@ -142,5 +148,6 @@ class FanqieAuthStore {
     try {
       await _account.invokeMethod<void>('clearSession');
     } catch (_) {}
+    loggedIn.value = false;
   }
 }
