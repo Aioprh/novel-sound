@@ -78,7 +78,7 @@ class ReaderParagraphMenu extends StatelessWidget {
   final bool showBookmark;
   final bool showAi;
 
-  /// Show the 发段评 action for a whole-paragraph long press.
+  /// Show the 发段评 action (whole-paragraph or range selection).
   final bool showComment;
   final double? maxWidth;
 
@@ -119,7 +119,7 @@ class ReaderParagraphMenu extends StatelessWidget {
     return base +
         (showBookmark ? 1 : 0) +
         (showAi ? 1 : 0) +
-        (showComment && paragraphScoped ? 1 : 0);
+        (showComment ? 1 : 0);
   }
 
   /// Clamped top-left for the bar anchored at [anchor] (window coordinates),
@@ -251,7 +251,7 @@ class ReaderParagraphMenu extends StatelessWidget {
                         : ReaderParagraphAction.underline,
                   ),
                 ),
-                if (paragraphScoped && showComment)
+                if (showComment)
                   _Item(
                     key: const ValueKey('reader-action-comment'),
                     icon: CupertinoIcons.bubble_left_bubble_right,
@@ -362,7 +362,7 @@ class ReaderParagraphMenu extends StatelessWidget {
                       label: '漏改了',
                       onTap: () => onAction(ReaderParagraphAction.missedChange),
                     ),
-                  if (paragraphScoped && showComment)
+                  if (showComment)
                     _ClassicItem(
                       key: const ValueKey('reader-action-comment'),
                       icon: LucideIcons.message_circle,
