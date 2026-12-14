@@ -70,6 +70,25 @@ extension _ReaderPageIdeas on _ReaderPageState {
     ),
   );
 
+  /// 插图段落的段评气泡（右下角深色胶囊），点开只显示该段评论。
+  Widget _buildImageBubble(
+    int paraIndex,
+    int count,
+    ParagraphBubbleVariant variant, {
+    Chapter? sourceChapter,
+    ChapterIdeas? sourceIdeas,
+  }) => ReaderIllustrationBubble(
+    key: ValueKey('reader-image-bubble-$paraIndex'),
+    count: count,
+    onTap: () => unawaited(
+      _showIdeas(
+        focusParaIndex: paraIndex,
+        sourceChapter: sourceChapter,
+        sourceIdeas: sourceIdeas,
+      ),
+    ),
+  );
+
   Future<void> _showIdeas({
     int? focusParaIndex,
     Chapter? sourceChapter,

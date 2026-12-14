@@ -88,6 +88,15 @@ extension _ReaderJoinedContent on _ReaderPageState {
           ),
         ),
       ),
+      imageBubbleBuilder: _preferences.showParagraphBubbles
+          ? (paraIndex, count, variant) => _buildImageBubble(
+              paraIndex,
+              count,
+              variant,
+              sourceChapter: chapter,
+              sourceIdeas: ideas,
+            )
+          : null,
     );
     return JoinedReaderChapter(
       loaded.text,

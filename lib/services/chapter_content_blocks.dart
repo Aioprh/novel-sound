@@ -80,11 +80,17 @@ class ChapterImage extends ChapterBlock {
   final double? width;
   final double? height;
 
+  /// Upstream paragraph id when the image is a paragraph of its own
+  /// (`<p idx="N"><img ...></p>`). Such image paragraphs carry 段评 too — the
+  /// illustration shows its own comment bubble keyed by this id.
+  final int? paraIndex;
+
   const ChapterImage({
     required this.url,
     this.alt = '',
     this.width,
     this.height,
+    this.paraIndex,
   });
 
   double? get aspectRatio =>

@@ -58,6 +58,19 @@ class DetailChapterRow extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (chapter.publishLabel.isNotEmpty) ...[
+                  const SizedBox(width: 10),
+                  Text(
+                    chapter.publishLabel,
+                    key: ValueKey('detail_chapter_time_${chapter.itemId}'),
+                    style: TextStyle(
+                      color: palette.muted,
+                      fontSize: 11.5,
+                      height: 1.5,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
                 if (label != null) ...[
                   const SizedBox(width: 12),
                   Text(

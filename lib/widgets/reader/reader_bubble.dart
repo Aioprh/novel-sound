@@ -181,3 +181,49 @@ class ReaderParagraphBubble extends StatelessWidget {
     );
   }
 }
+
+
+/// 插图段落的段评气泡：贴在插图右下角，深色半透明胶囊 + 「N评论」。
+/// 纯图片段落也是一个段落，段评接口按同一个 para_index 挂着评论。
+class ReaderIllustrationBubble extends StatelessWidget {
+  final int count;
+  final VoidCallback? onTap;
+
+  const ReaderIllustrationBubble({
+    super.key,
+    required this.count,
+    this.onTap,
+  });
+
+  String get label => count > ReaderBubbleMetrics.overflowThreshold
+      ? '${ReaderBubbleMetrics.overflowThreshold}+评论'
+      : '$count评论';
+
+  @override
+  Widget build(BuildContext context) {
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xAA000000),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          height: 1.25,
+          fontWeight: FontWeight.w600,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+    if (onTap == null) return pill;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: pill,
+    );
+  }
+}

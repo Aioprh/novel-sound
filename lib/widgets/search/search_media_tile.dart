@@ -25,6 +25,7 @@ String _fileCode(MediaItem item) {
 String searchMediaMeta(MediaItem item) => joinMetaSegments([
   if (item.author.isNotEmpty) item.author,
   kindLabels[item.kind] ?? item.kind,
+  mediaStatusLabel(item),
   mediaLengthLabel(item),
   if (item.score != null)
     '${item.score!.toStringAsFixed(1)}分'

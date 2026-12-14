@@ -128,10 +128,13 @@ class ShelfNovelRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final style = AppStyleTokens.of(context);
+    final status = mediaStatusLabel(item);
+    final knownMeta = meta ?? '';
     final metaText = joinMetaSegments([
       shuqiMarker(item, isClassic: style.isClassic) ?? '',
       if (cached) '缓存',
-      if (meta != null && meta!.isNotEmpty) meta!,
+      if (knownMeta.isNotEmpty) knownMeta,
+      if (status.isNotEmpty && !knownMeta.contains(status)) status,
       if (fanqieImported) '番茄导入',
     ]);
     return Semantics(
@@ -304,10 +307,13 @@ class ShelfBookGridTile extends StatelessWidget {
     // The grid footer carries the same facts as the list row's meta line, so
     // the 番茄导入 marker never disappears when the user switches to a grid.
     final style = AppStyleTokens.of(context);
+    final status = mediaStatusLabel(item);
+    final knownMeta = meta ?? '';
     final metaText = joinMetaSegments([
       shuqiMarker(item, isClassic: style.isClassic) ?? '',
       if (cached) '缓存',
-      if (meta != null && meta!.isNotEmpty) meta!,
+      if (knownMeta.isNotEmpty) knownMeta,
+      if (status.isNotEmpty && !knownMeta.contains(status)) status,
       if (fanqieImported) '番茄导入',
     ]);
     return SizedBox(

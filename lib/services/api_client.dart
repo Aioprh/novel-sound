@@ -514,9 +514,33 @@ class ApiClient {
     final r = await _get(_directoryUrl(bookId, tab));
     final statusCode = r.statusCode;
     final bodyBytes = r.bodyBytes;
-    return Isolate.run(
+    var volumes = await Isolate.run(
       () => parseDirectory(_decodeEnvelope(statusCode, bodyBytes)),
     );
+    // 阅读接口目录不带发布时间：小说缺时间时补拉一次网页目录（只取
+    // chapterListWithVolume 的 firstPassTime，不改动章节顺序与版本）。
+    if (tab == '小说' &&
+        volumes.any(
+          (volume) => volume.any((chapter) => chapter.publishTime <= 0),
+        )) {
+      try {
+        final web = await _get(
+          _url(
+            '/api/v1/books/${Uri.encodeComponent(bookId)}/directory/fanqie',
+            const {},
+          ),
+        );
+        final webStatus = web.statusCode;
+        final webBytes = web.bodyBytes;
+        final times = await Isolate.run(
+          () => parseDirectoryTimes(_decodeEnvelope(webStatus, webBytes)),
+        );
+        volumes = withDirectoryTimes(volumes, times);
+      } catch (_) {
+        // 发布时间只是展示补充，拉取失败时目录照常可用。
+      }
+    }
+    return volumes;
   }
 
   /// Chapter content route, by content type.

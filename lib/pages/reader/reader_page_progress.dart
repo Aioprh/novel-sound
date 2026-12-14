@@ -56,6 +56,15 @@ extension _ReaderPageProgress on _ReaderPageState {
                     sourceIdeas: layoutIdeas,
                   )
                 : null,
+            imageBubbleBuilder: bubblesVisible
+                ? (paraIndex, count, variant) => _buildImageBubble(
+                    paraIndex,
+                    count,
+                    variant,
+                    sourceChapter: layoutChapter,
+                    sourceIdeas: layoutIdeas,
+                  )
+                : null,
           );
     _layoutIdeasRevision = _ideasRevision;
     _layoutUnderlineRevision = _underlineRevision;

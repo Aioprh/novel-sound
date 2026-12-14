@@ -134,6 +134,9 @@ class ReaderContentBlock {
   final List<ReaderTextLine> lines;
   final ChapterImage? illustration;
 
+  /// 插图段落右下角的评论气泡（纯图片段落也能有段评）；null 表示没有。
+  final Widget? imageBubble;
+
   /// Upstream paragraph id, when the source carried one. Paragraph-comment
   /// bubbles are keyed by this, not by the block's ordinal position.
   ///
@@ -180,6 +183,7 @@ class ReaderContentBlock {
     required this.align,
     required this.lines,
     this.illustration,
+    this.imageBubble,
     this.paraIndex,
     this.textId,
     this.startMs,
@@ -422,6 +426,8 @@ class ReaderChapterLayout {
     Set<int> underlinedParagraphs = const {},
     Widget Function(int paraIndex, int count, ParagraphBubbleVariant variant)?
     bubbleBuilder,
+    Widget Function(int paraIndex, int count, ParagraphBubbleVariant variant)?
+    imageBubbleBuilder,
   }) {
     final source = replacement?.source ?? content;
     final body = source.withoutLeadingTitle(title);
@@ -470,7 +476,11 @@ class ReaderChapterLayout {
           legacyText.length,
         );
       }
-      final paraIndex = element is ChapterParagraph ? element.paraIndex : null;
+      final paraIndex = element is ChapterParagraph
+          ? element.paraIndex
+          : transformed is ChapterImage
+          ? transformed.paraIndex
+          : null;
       final startMs = element is ChapterParagraph ? element.startMs : null;
       final blkSpans = element is ChapterParagraph
           ? element.blkSpans
@@ -481,9 +491,16 @@ class ReaderChapterLayout {
       final bubbleVariant = paraIndex == null
           ? ParagraphBubbleVariant.plain
           : paragraphBubbleVariants[paraIndex] ?? ParagraphBubbleVariant.plain;
-      final bubble = bubbleCount == null || bubbleBuilder == null
-          ? null
-          : bubbleBuilder(paraIndex!, bubbleCount, bubbleVariant);
+      final bubble = element is ChapterParagraph &&
+              bubbleCount != null &&
+              bubbleBuilder != null
+          ? bubbleBuilder(paraIndex!, bubbleCount, bubbleVariant)
+          : null;
+      final imageBubble = element is ChapterImage &&
+              bubbleCount != null &&
+              imageBubbleBuilder != null
+          ? imageBubbleBuilder(paraIndex!, bubbleCount, bubbleVariant)
+          : null;
       final blockIndex = blocks.length;
       // The title is block 0 and is not an editable paragraph, so the ordinal
       // used for identity starts at the first body paragraph. The title itself
@@ -505,6 +522,10 @@ class ReaderChapterLayout {
               legacyStart: legacyStart,
               top: top,
               spec: spec,
+              paraIndex: paraIndex,
+              bubbleCount: bubbleCount,
+              bubbleVariant: bubbleVariant,
+              imageBubble: imageBubble,
             )
           : _measureBlock(
               text,
@@ -1101,6 +1122,10 @@ class ReaderChapterLayout {
     required int legacyStart,
     required double top,
     required ReaderLayoutSpec spec,
+    int? paraIndex,
+    int? bubbleCount,
+    ParagraphBubbleVariant? bubbleVariant,
+    Widget? imageBubble,
   }) {
     final ratio = image.aspectRatio;
     final usableRatio = ratio != null && ratio.isFinite && ratio > 0
@@ -1120,6 +1145,10 @@ class ReaderChapterLayout {
       align: TextAlign.center,
       lines: [ReaderTextLine(0, 1, 0, height)],
       illustration: image,
+      imageBubble: imageBubble,
+      paraIndex: paraIndex,
+      bubbleCount: bubbleCount,
+      bubbleVariant: bubbleVariant,
     );
   }
 
@@ -1243,10 +1272,19 @@ class ReaderBlockContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final image = block.illustration;
     if (image != null) {
-      return ReaderIllustration(
+      final illustration = ReaderIllustration(
         key: ValueKey('reader-illustration-${block.index}'),
         image: image,
         providerFactory: imageProviderFactory,
+      );
+      final bubble = block.imageBubble;
+      if (bubble == null) return illustration;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          illustration,
+          Positioned(right: 10, bottom: 10, child: bubble),
+        ],
       );
     }
     Widget text = ReaderBlockText(block: block, spec: spec);

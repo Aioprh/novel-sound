@@ -9,6 +9,18 @@ import 'dart:isolate';
 
 bool isVideoKind(String kind) => kind == 'video' || kind == 'manju';
 
+/// 书籍卡片的连载状态文案：0 完结、1 连载中、4 停更。
+/// 非书籍或未知状态返回空串（卡片上不占位）。
+String mediaStatusLabel(MediaItem item) {
+  if (item.kind != 'book') return '';
+  return switch (item.creationStatus) {
+    0 => '已完结',
+    1 => '连载中',
+    4 => '停更',
+    _ => '',
+  };
+}
+
 /// Runs [parseMediaItems] on a background isolate so deep recursive payload
 /// traversal never janks the UI thread.
 Future<List<MediaItem>> parseMediaItemsAsync(Map<String, dynamic> payload) =>
@@ -794,6 +806,10 @@ class Chapter {
   /// position in a fallback list must not become a global episode number.
   final bool hasKnownIndex;
 
+  /// 章节发布时间（秒级 Unix 时间戳，0 表示未知）。目录接口只给章节名与段号
+  /// 版本，发布时间来自网页目录的 `firstPassTime`（见 [parseDirectoryTimes]）。
+  final int publishTime;
+
   Chapter({
     required this.itemId,
     required this.title,
@@ -805,13 +821,45 @@ class Chapter {
     this.newlyUpdate = false,
     this.vertical,
     this.hasKnownIndex = true,
+    this.publishTime = 0,
   });
+
+  /// 东八区 `yyyy-MM-dd` 日期；未知时返回空串。
+  String get publishLabel {
+    if (publishTime <= 0) return '';
+    final shanghai = DateTime.fromMillisecondsSinceEpoch(
+      publishTime * 1000,
+      isUtc: true,
+    ).add(const Duration(hours: 8));
+    final y = shanghai.year.toString().padLeft(4, '0');
+    final m = shanghai.month.toString().padLeft(2, '0');
+    final d = shanghai.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  Chapter withPublishTime(int seconds) =>
+      seconds <= 0 || seconds == publishTime
+      ? this
+      : Chapter(
+          itemId: itemId,
+          title: title,
+          volumeName: volumeName,
+          version: version,
+          trailer: trailer,
+          highlight: highlight,
+          disabled: disabled,
+          newlyUpdate: newlyUpdate,
+          vertical: vertical,
+          hasKnownIndex: hasKnownIndex,
+          publishTime: seconds,
+        );
 
   factory Chapter.fromRaw(Map<String, dynamic> m, {int? index}) => Chapter(
     itemId: _entryId(m),
     title: _entryTitle(m, index: index),
     volumeName: (m['volume_name'] ?? m['volumeName'] ?? '').toString(),
     version: (m['version'] ?? '').toString(),
+    publishTime: _chapterPublishTime(m),
     // 目录行可能带同一批官方选集字段（见 [Episode.fromRaw]）。不在这里
     // 读出来，`_withVersion` 和分卷归一化重建 Chapter 时「预告 / 不可播 /
     // 新」角标就全没了。
@@ -967,6 +1015,7 @@ List<List<Chapter>> parseDirectory(Map<String, dynamic> payload) {
             newlyUpdate: chapter.newlyUpdate,
             vertical: chapter.vertical,
             hasKnownIndex: chapter.hasKnownIndex,
+            publishTime: chapter.publishTime,
           ),
         );
       }
@@ -1014,8 +1063,100 @@ Chapter _withVersion(Chapter chapter, Map<String, String> versions) =>
         newlyUpdate: chapter.newlyUpdate,
         vertical: chapter.vertical,
         hasKnownIndex: chapter.hasKnownIndex,
+        publishTime: chapter.publishTime,
       )
     : chapter;
+
+/// 从目录条目读发布时间：网页目录用 `firstPassTime`，部分接口用
+/// `first_pass_time` / `update_time` / `create_time` 等字段（秒或毫秒）。
+int _chapterPublishTime(Map<String, dynamic> m) {
+  for (final key in const [
+    'first_pass_time',
+    'firstPassTime',
+    'publish_time',
+    'publishTime',
+    'update_time',
+    'updateTime',
+    'create_time',
+    'createTime',
+  ]) {
+    final value = m[key];
+    if (value == null) continue;
+    var seconds = value is num
+        ? value.toInt()
+        : int.tryParse('$value'.trim()) ?? 0;
+    if (seconds <= 0) continue;
+    if (seconds > 100000000000) seconds ~/= 1000;
+    return seconds;
+  }
+  return 0;
+}
+
+/// 从网页目录响应（`/api/v1/books/{id}/directory/fanqie`）提取章节发布时间：
+/// `item_id → 秒级时间戳`。阅读器目录接口不带时间时用它补齐。
+Map<String, int> parseDirectoryTimes(Map<String, dynamic> payload) {
+  final times = <String, int>{};
+  void visit(dynamic value, int depth) {
+    if (depth > 6) return;
+    if (value is Map) {
+      final list = value['chapterListWithVolume'];
+      if (list is List) {
+        for (final volume in list) {
+          final chapters = volume is List
+              ? volume
+              : volume is Map
+              ? (volume['chapterList'] ?? volume['chapters'])
+              : null;
+          if (chapters is! List) continue;
+          for (final entry in chapters) {
+            if (entry is! Map) continue;
+            final map = Map<String, dynamic>.from(entry);
+            final id = (map['itemId'] ?? map['item_id'] ?? '').toString();
+            final time = _chapterPublishTime(map);
+            if (id.isNotEmpty && time > 0) times[id] = time;
+          }
+        }
+      }
+      final rawList = value['item_data_list'];
+      if (rawList is List) {
+        for (final entry in rawList) {
+          if (entry is! Map) continue;
+          final map = Map<String, dynamic>.from(entry);
+          final id = (map['item_id'] ?? map['itemId'] ?? '').toString();
+          final time = _chapterPublishTime(map);
+          if (id.isNotEmpty && time > 0) times[id] = time;
+        }
+      }
+      for (final child in value.values) {
+        if (child is Map || child is List) visit(child, depth + 1);
+      }
+    } else if (value is List) {
+      for (final child in value) {
+        if (child is Map || child is List) visit(child, depth + 1);
+      }
+    }
+  }
+
+  visit(payload, 0);
+  return times;
+}
+
+/// 给缺时间的章节补上目录发布时间（保持分卷结构不变）。
+List<List<Chapter>> withDirectoryTimes(
+  List<List<Chapter>> volumes,
+  Map<String, int> times,
+) {
+  if (times.isEmpty) return volumes;
+  return [
+    for (final volume in volumes)
+      [
+        for (final chapter in volume)
+          chapter.publishTime > 0
+              ? chapter
+              : chapter.withPublishTime(times[chapter.itemId] ?? 0),
+      ],
+  ];
+}
 
 /// Indexes `item_id → version` from the first raw `item_data_list` found in
 /// the payload. The normalized bridge chapters have no `version`, but the same

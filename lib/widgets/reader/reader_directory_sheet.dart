@@ -1203,7 +1203,24 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
     final status = _statusFor(chapter);
     final cached = widget.cachedIds.contains(chapter.itemId);
     final hasStatus = status != null;
-    if (!hasStatus && !cached) return const SizedBox.shrink();
+    final dateLabel = chapter.publishLabel;
+    final dateLine = dateLabel.isEmpty
+        ? null
+        : Text(
+            dateLabel,
+            key: ValueKey('reader-directory-time-${chapter.itemId}'),
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.2,
+              color: preset.mutedTextColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          );
+    if (!hasStatus && !cached) {
+      if (dateLine == null) return const SizedBox.shrink();
+      return Align(alignment: Alignment.centerRight, child: dateLine);
+    }
     final statusLine = hasStatus ? _classicStatusWidget(preset, status) : null;
     final cacheLine = cached
         ? Tooltip(
@@ -1211,20 +1228,24 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
             child: _classicCacheWidget(preset, prominent: !hasStatus),
           )
         : null;
+    final markers = statusLine != null && cacheLine != null
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [statusLine, const SizedBox(height: 2), cacheLine],
+          )
+        : statusLine ?? cacheLine;
     // Intrinsic size instead of a fixed 64x30 box: at 2.0x text scale the old
     // box overflowed both axes inside ListTile. The Column is allowed to wrap
     // its labels within the same width the rows budgeted for it.
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: _classicTrailingWidth(context)),
-      child: statusLine != null && cacheLine != null
-          ? Column(
+      child: dateLine == null
+          ? Align(alignment: Alignment.centerRight, child: markers)
+          : Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: [statusLine, const SizedBox(height: 2), cacheLine],
-            )
-          : Align(
-              alignment: Alignment.centerRight,
-              child: statusLine ?? cacheLine,
+              children: [dateLine, const SizedBox(height: 2), markers!],
             ),
     );
   }

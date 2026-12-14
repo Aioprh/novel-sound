@@ -167,7 +167,7 @@ List<ChapterBlkSpan> _remapBlkSpans(
 // .agents/notes/implemented/bug-fix/2026-09-10-reader-illustrations.md
 class ChapterContent {
   static const _cachePrefix = '\u001efqapp:chapter:2\n';
-  static const _paragraphParserRevision = 2;
+  static const _paragraphParserRevision = 3;
 
   final List<ChapterBlock> blocks;
   // Keep the exact old normalization for migrating saved text-only offsets.
@@ -326,6 +326,7 @@ class ChapterContent {
                 'alt': block.alt,
                 'width': ?block.width,
                 'height': ?block.height,
+                if (block.paraIndex != null) 'idx': block.paraIndex,
               },
             },
         ],
@@ -377,6 +378,7 @@ class ChapterContent {
             alt: raw['alt'] is String ? raw['alt'] as String : '',
             width: _imageDimension(raw['width']),
             height: _imageDimension(raw['height']),
+            paraIndex: raw['idx'] is int ? raw['idx'] as int : null,
           ),
         );
       } else {
@@ -415,6 +417,9 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
   int pendingLength = 0;
   final List<({int eIdx, int? startPos, int start})> blkStack = [];
   final List<({int eIdx, int? startPos, String text})> activeBlkSpans = [];
+  // 当前段落里收集到的图片块下标（一个 `<p>` 一层）。段落最终没有文本时，
+  // 段号给第一张图（纯图片段落也有段评）；有文本时段号归文本段落。
+  final List<List<int>> paragraphImageScopes = [];
 
   void writePending(String value) {
     pending.write(value);
@@ -499,6 +504,9 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
               ),
             ),
           );
+          if (paragraphImageScopes.isNotEmpty) {
+            paragraphImageScopes.last.add(blocks.length - 1);
+          }
         } else if (alt.isNotEmpty) {
           blocks.add(ChapterParagraph(alt, isImageCaption: true));
         }
@@ -512,6 +520,7 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
         activeIndex = int.tryParse(node.attributes['idx']?.trim() ?? '');
         // Cleared per paragraph so nothing leaks into the next one.
         activeStartMs = null;
+        paragraphImageScopes.add(<int>[]);
       }
       if (tag == 'span' && activeStartMs == null) {
         final raw = node.attributes['start_time']?.trim();
@@ -521,6 +530,13 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
       // by (element index, offset inside it).
       final isBlk = tag == 'blk';
       if (isBlk) {
+        // 有些书把段号放在 <blk p_idx="N"> 而不是外层 <p idx="N">。
+        if (activeIndex == null) {
+          final rawPara = node.attributes['p_idx']?.trim();
+          if (rawPara != null && rawPara.isNotEmpty) {
+            activeIndex = int.tryParse(rawPara);
+          }
+        }
         final rawIdx = node.attributes['e_idx']?.trim();
         final rawStart = node.attributes['e_start_position']?.trim();
         blkStack.add((
@@ -535,6 +551,24 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
       if (isBlk) closeBlk();
       if (paragraph) {
         flush();
+        final images = paragraphImageScopes.isEmpty
+            ? const <int>[]
+            : paragraphImageScopes.removeLast();
+        // 段落没有文本（只有图片）时段号属于第一张图；有文本时 flush 已经
+        // 把 activeIndex 清空，这里不会再分配。
+        if (activeIndex != null && images.isNotEmpty) {
+          final pos = images.first;
+          final old = blocks[pos];
+          if (old is ChapterImage) {
+            blocks[pos] = ChapterImage(
+              url: old.url,
+              alt: old.alt,
+              width: old.width,
+              height: old.height,
+              paraIndex: activeIndex,
+            );
+          }
+        }
         activeIndex = null;
         activeStartMs = null;
       }

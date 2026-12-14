@@ -352,8 +352,10 @@ class HomeMediaCard extends StatelessWidget {
   static String _metaText(MediaItem item, {bool showLength = false}) {
     final score = item.score;
     final length = showLength ? mediaLengthLabel(item) : '';
+    final status = mediaStatusLabel(item);
     return [
       if (item.author.isNotEmpty) item.author,
+      if (status.isNotEmpty) status,
       if (item.recTags.isNotEmpty) item.recTags.first.text,
       if (length.isNotEmpty) length,
       if (score != null) homeScoreText(score),

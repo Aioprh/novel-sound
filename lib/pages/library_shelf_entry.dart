@@ -197,10 +197,15 @@ class _ShelfEntry implements ShelfProjectable {
       : latestChapterCount;
 
   String? get metaText {
-    if (item.author.trim().isNotEmpty) return item.author.trim();
+    final status = mediaStatusLabel(item);
+    if (item.author.trim().isNotEmpty) {
+      final author = item.author.trim();
+      return status.isEmpty ? author : '$author · $status';
+    }
     final relative = _relativeTime(readTime);
     if (relative != null) return relative;
-    return bookshelfKindLabel(item.kind);
+    final kind = bookshelfKindLabel(item.kind);
+    return status.isEmpty ? kind : '$kind · $status';
   }
 
   String? get infoText =>
