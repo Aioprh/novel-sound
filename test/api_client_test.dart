@@ -77,7 +77,22 @@ void main() {
           final requests = <Uri>[];
           final transport = MockClient((request) async {
             requests.add(request.url);
-            final payload = request.url.path.endsWith('/directory')
+            final payload = request.url.path.endsWith('/fanqie')
+                ? {
+                    'code': 0,
+                    'data': {
+                      'chapterListWithVolume': [
+                        [
+                          {
+                            'itemId': 'chapter',
+                            'title': '第二章',
+                            'firstPassTime': '1756629894',
+                          },
+                        ],
+                      ],
+                    },
+                  }
+                : request.url.path.endsWith('/directory')
                 ? {
                     'code': 200,
                     'data': {
@@ -124,7 +139,8 @@ void main() {
             itemVersion: savedVersion,
             paraIndex: 4,
           );
-          expect(requests.length, savedVersion.isEmpty ? 2 : 1);
+          // 目录缺发布时间时会补拉一次网页目录（/directory/fanqie）。
+          expect(requests.length, savedVersion.isEmpty ? 3 : 1);
           expect(
             requests.last.queryParameters['item_version'],
             savedVersion.isEmpty ? 'fresh-version' : savedVersion,
