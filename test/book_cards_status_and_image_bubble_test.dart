@@ -56,6 +56,31 @@ void main() {
       expect(block.bubbleCount, 3);
     });
 
+    test('真实插图标记走 20000 + 图序号段号轨道', () {
+      final content = parseChapterContent(
+        '<p idx="0">正文</p>'
+        '<div data-fanqie-type="image" source="user">'
+        '<p class="picture" group-id="1">'
+        '<img src="https://images.test/a" img-width="533" img-height="800" alt=""/>'
+        '</p></div>'
+        '<p idx="1">下一段</p>'
+        '<p class="picture" group-id="2"><img src="https://images.test/b"/></p>',
+      );
+      final images = content.blocks.whereType<ChapterImage>().toList();
+      expect(images.map((e) => e.paraIndex), [20000, 20001]);
+      expect(
+        content.blocks.whereType<ChapterParagraph>().map((p) => p.paraIndex),
+        [0, 1],
+      );
+      final layout = _layout(content, bubbles: {20000: 8});
+      expect(layout.blocks.firstWhere((b) => b.isImage).bubbleCount, 8);
+      final restored = ChapterContent.fromCacheText(content.toCacheText());
+      expect(
+        restored.blocks.whereType<ChapterImage>().map((e) => e.paraIndex),
+        [20000, 20001],
+      );
+    });
+
     test('图文同段时段号仍归文本段落，图片不抢段号', () {
       final content = parseChapterContent(
         '<p idx="7"><img src="https://images.test/a">正文</p>',

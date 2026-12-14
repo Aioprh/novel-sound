@@ -167,7 +167,7 @@ List<ChapterBlkSpan> _remapBlkSpans(
 // .agents/notes/implemented/bug-fix/2026-09-10-reader-illustrations.md
 class ChapterContent {
   static const _cachePrefix = '\u001efqapp:chapter:2\n';
-  static const _paragraphParserRevision = 3;
+  static const _paragraphParserRevision = 4;
 
   final List<ChapterBlock> blocks;
   // Keep the exact old normalization for migrating saved text-only offsets.
@@ -417,9 +417,11 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
   int pendingLength = 0;
   final List<({int eIdx, int? startPos, int start})> blkStack = [];
   final List<({int eIdx, int? startPos, String text})> activeBlkSpans = [];
-  // 当前段落里收集到的图片块下标（一个 `<p>` 一层）。段落最终没有文本时，
-  // 段号给第一张图（纯图片段落也有段评）；有文本时段号归文本段落。
-  final List<List<int>> paragraphImageScopes = [];
+  // 当前段落里收集到的图片块（一个 `<p>` 一层）。段落最终没有文本时，
+  // 插图走独立段号轨道（番茄实证：图评段号 = 20000 + 图序号，与正文段号
+  // 0..N 隔离）；有文本时段号归文本段落。
+  final List<_ParagraphScope> paragraphImageScopes = [];
+  var imageOrdinal = 0;
 
   void writePending(String value) {
     pending.write(value);
@@ -468,6 +470,9 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
     // A leading break/image can flush no text. Its paragraph id still belongs
     // to the first body paragraph that is eventually emitted.
     if (paragraphs.isNotEmpty) {
+      if (paragraphImageScopes.isNotEmpty) {
+        paragraphImageScopes.last.hadText = true;
+      }
       activeIndex = null;
       activeStartMs = null;
     }
@@ -488,6 +493,11 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
         }
         final alt = node.attributes['alt']?.trim() ?? '';
         if (url != null) {
+          final explicit = int.tryParse(
+            node.attributes['p_idx']?.trim() ??
+                node.attributes['idx']?.trim() ??
+                '',
+          );
           blocks.add(
             ChapterImage(
               url: url,
@@ -505,7 +515,24 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
             ),
           );
           if (paragraphImageScopes.isNotEmpty) {
-            paragraphImageScopes.last.add(blocks.length - 1);
+            paragraphImageScopes.last.images.add((
+              pos: blocks.length - 1,
+              explicit: explicit,
+            ));
+          } else {
+            // 段落外的独立插图：自成一个图片段落，直接走图片段号轨道。
+            final para = explicit ?? 20000 + imageOrdinal;
+            final old = blocks.last;
+            if (old is ChapterImage) {
+              blocks[blocks.length - 1] = ChapterImage(
+                url: old.url,
+                alt: old.alt,
+                width: old.width,
+                height: old.height,
+                paraIndex: para,
+              );
+            }
+            imageOrdinal++;
           }
         } else if (alt.isNotEmpty) {
           blocks.add(ChapterParagraph(alt, isImageCaption: true));
@@ -520,7 +547,7 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
         activeIndex = int.tryParse(node.attributes['idx']?.trim() ?? '');
         // Cleared per paragraph so nothing leaks into the next one.
         activeStartMs = null;
-        paragraphImageScopes.add(<int>[]);
+        paragraphImageScopes.add(_ParagraphScope(activeIndex));
       }
       if (tag == 'span' && activeStartMs == null) {
         final raw = node.attributes['start_time']?.trim();
@@ -551,23 +578,26 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
       if (isBlk) closeBlk();
       if (paragraph) {
         flush();
-        final images = paragraphImageScopes.isEmpty
-            ? const <int>[]
+        final scope = paragraphImageScopes.isEmpty
+            ? null
             : paragraphImageScopes.removeLast();
-        // 段落没有文本（只有图片）时段号属于第一张图；有文本时 flush 已经
-        // 把 activeIndex 清空，这里不会再分配。
-        if (activeIndex != null && images.isNotEmpty) {
-          final pos = images.first;
-          final old = blocks[pos];
+        // 纯图片段落：段号走图片段号轨道（默认 20000 + 图序号，实证上游
+        // 段评也用 20000 起；<img p_idx="N"> 有显式段号时优先）。
+        if (scope != null && !scope.hadText && scope.images.isNotEmpty) {
+          final first = scope.images.first;
+          final para =
+              first.explicit ?? scope.explicitIdx ?? (20000 + imageOrdinal);
+          final old = blocks[first.pos];
           if (old is ChapterImage) {
-            blocks[pos] = ChapterImage(
+            blocks[first.pos] = ChapterImage(
               url: old.url,
               alt: old.alt,
               width: old.width,
               height: old.height,
-              paraIndex: activeIndex,
+              paraIndex: para,
             );
           }
+          imageOrdinal++;
         }
         activeIndex = null;
         activeStartMs = null;
@@ -723,4 +753,12 @@ List<String> splitChapterParagraphs(String text, {String chapterTitle = ''}) {
     paragraphs.removeAt(0);
   }
   return List.unmodifiable(paragraphs);
+}
+
+
+class _ParagraphScope {
+  _ParagraphScope(this.explicitIdx);
+  final int? explicitIdx;
+  final List<({int pos, int? explicit})> images = [];
+  bool hadText = false;
 }

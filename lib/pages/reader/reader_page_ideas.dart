@@ -185,6 +185,10 @@ extension _ReaderPageIdeas on _ReaderPageState {
       if (block is ChapterParagraph && block.paraIndex == paraIndex) {
         return block.text;
       }
+      if (block is ChapterImage && block.paraIndex == paraIndex) {
+        // 插图段落没有正文，书源同样用「[插图]」作为发评锚文本。
+        return '[插图]';
+      }
     }
     return '';
   }
