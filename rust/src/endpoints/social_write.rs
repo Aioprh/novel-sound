@@ -276,15 +276,19 @@ pub async fn handle(ctx: &Ctx, req: &Request) -> Response {
         Ok(url) => url,
         Err(_) => return failure(500, "段评接口配置无效"),
     };
-    url.query_pairs_mut().extend_pairs([
-        ("aid", "1967"),
-        ("app_name", "novelapp"),
-        ("device_platform", "android"),
-        ("version_code", "73932"),
-        ("version_name", "7.3.9.32"),
-        ("device_id", device.device_id.as_str()),
-        ("iid", device.install_id.as_str()),
-    ]);
+    // 完整公共参数袋：书源 fqDpAddReq 发送的是完整 fqCommonParams，短剧评论
+    // 写入也走 reading724_params；只带少数参数会被上游判为「参数错误」。
+    // 设备占位符用本次 pinned 设备的真实 id 填充。
+    let params: Vec<(String, String)> = crate::endpoints::base::reading724_params()
+        .into_iter()
+        .map(|(k, v)| match k.as_str() {
+            "iid" => (k, device.install_id.clone()),
+            "device_id" => (k, device.device_id.clone()),
+            _ => (k, v),
+        })
+        .collect();
+    url.query_pairs_mut()
+        .extend_pairs(params.iter().map(|(k, v)| (k.as_str(), v.as_str())));
 
     let client = match account_transport() {
         Ok(client) => client,

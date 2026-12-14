@@ -40,6 +40,9 @@ class ReaderIdeasSheet extends StatefulWidget {
   final String itemId;
   final String itemVersion;
 
+  /// 取某段原文，作为发段评的锚文本 para_content。
+  final String Function(int paraIndex)? paraTextOf;
+
   const ReaderIdeasSheet({
     super.key,
     required this.ideas,
@@ -50,6 +53,7 @@ class ReaderIdeasSheet extends StatefulWidget {
     this.bookId = '',
     this.itemId = '',
     this.itemVersion = '',
+    this.paraTextOf,
   });
 
   @override
@@ -120,7 +124,7 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
         bookId: widget.bookId,
         itemId: widget.itemId,
         paraIndex: paragraph.paraIndex,
-        paraContent: '',
+        paraContent: widget.paraTextOf?.call(paragraph.paraIndex) ?? '',
         text: text,
       );
       _composer.clear();

@@ -114,6 +114,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
             itemVersion: chapter.version.isNotEmpty
                 ? chapter.version
                 : ideaSnapshot.itemVersion,
+            paraTextOf: _paragraphTextFor,
             // Each bubble opens only that paragraph's comments.
             initialParaIndex: focusParaIndex,
             loadComments: (paragraph, cursor) async {
@@ -156,6 +157,17 @@ extension _ReaderPageIdeas on _ReaderPageState {
   /// Default idea fetch and comment resolution; see [ReaderPage.ideasLoader].
   Future<ChapterIdeas> _defaultIdeas(String itemId) =>
       ApiClient.instance.chapterIdeas(itemId);
+
+  /// 取某段的原文，作为发段评的锚文本 `para_content`（书源同样带锚文本）。
+  /// 找不到时返回空串。
+  String _paragraphTextFor(int paraIndex) {
+    for (final block in _chapterContent.blocks) {
+      if (block is ChapterParagraph && block.paraIndex == paraIndex) {
+        return block.text;
+      }
+    }
+    return '';
+  }
 
   /// Loads one paragraph's comments.
   ///
