@@ -24,6 +24,8 @@ class BookComment {
     this.userName = '',
     this.userAvatar = '',
     this.isAuthor = false,
+    this.userId = '',
+    this.canDelete = false,
   });
 
   final String id;
@@ -41,6 +43,12 @@ class BookComment {
   final String userName;
   final String userAvatar;
   final bool isAuthor;
+
+  /// Upstream author id of this comment (used to tell whether it is mine).
+  final String userId;
+
+  /// Server-side delete permission (`can_user_del` / `mine`).
+  final bool canDelete;
 
   /// Upstream scores are 0-10; the五角星 row shows halves of that.
   double get stars => (score.clamp(0, 10)) / 2;
@@ -107,6 +115,10 @@ class BookComment {
       userName: _string(userMap['user_name']),
       userAvatar: _string(userMap['user_avatar']),
       isAuthor: userMap['is_author'] == true,
+      userId: _string(userMap['user_id']).isNotEmpty
+          ? _string(userMap['user_id'])
+          : _string(raw['creator_id']),
+      canDelete: raw['can_user_del'] == true || raw['mine'] == true,
     );
   }
 }
@@ -244,6 +256,11 @@ BookComment? _paragraphComment(dynamic comment, dynamic stat) {
       : const {};
   final tag = userMap['user_tag'];
   final tagMap = tag is Map ? tag : const {};
+  final userId = [
+    _string(userMap['user_id']),
+    _string(baseMap['user_id']),
+    _string(comment['creator_id']),
+  ].firstWhere((value) => value.isNotEmpty, orElse: () => '');
   return BookComment(
     id: _string(comment['comment_id']),
     text: text,
@@ -255,6 +272,8 @@ BookComment? _paragraphComment(dynamic comment, dynamic stat) {
     userName: _string(baseMap['user_name']),
     userAvatar: _string(baseMap['user_avatar']),
     isAuthor: tagMap['is_author'] == true,
+    userId: userId,
+    canDelete: comment['can_user_del'] == true || comment['mine'] == true,
   );
 }
 

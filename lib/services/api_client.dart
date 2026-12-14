@@ -1014,6 +1014,16 @@ class ApiClient {
     'is_chapter': isChapter,
   });
 
+  /// Account profile (uid / nickname / avatar) for the signed-in reader.
+  Future<Map<String, dynamic>> fanqieProfile({required String cookie}) async {
+    final response = await _get(
+      '$_base/api/v1/account/fanqie/profile',
+      method: 'POST',
+      body: Uint8List.fromList(utf8.encode(jsonEncode({'cookie': cookie}))),
+    );
+    return _decodeAsync(response);
+  }
+
   /// Deletes one's own comment/reply.
   Future<Map<String, dynamic>> deleteParagraphComment({
     required String cookie,

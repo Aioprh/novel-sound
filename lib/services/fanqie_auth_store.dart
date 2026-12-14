@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api_client.dart';
 import 'platform_channel.dart';
 
 class FanqieAuthStore {
@@ -27,14 +28,24 @@ class FanqieAuthStore {
   static const _account = AppMethodChannel('fqapp/fanqie_account');
   static const _cookieKey = 'fanqie_auth_cookie';
   static const _nicknameKey = 'fanqie_auth_nickname';
+  static const _uidKey = 'fanqie_auth_uid';
+  static const _nameKey = 'fanqie_auth_name';
+  static const _avatarKey = 'fanqie_auth_avatar';
 
   String? _cookie;
   String? _nickname;
+  String? _uid;
+  String? _name;
+  String? _avatar;
   bool _loaded = false;
   Future<String?>? _loginFlight;
+  Future<void>? _profileFlight;
 
   /// 登录态变化通知：登录/退出/首次加载后更新，供界面卡片实时刷新。
   final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(false);
+
+  /// 账号资料（uid/昵称/头像）变化通知。
+  final ValueNotifier<int> profileRevision = ValueNotifier<int>(0);
 
   Future<void> _ensureLoaded() async {
     if (_loaded) return;
@@ -43,9 +54,15 @@ class FanqieAuthStore {
       final sp = await SharedPreferences.getInstance();
       _cookie = sp.getString(_cookieKey);
       _nickname = sp.getString(_nicknameKey);
+      _uid = sp.getString(_uidKey);
+      _name = sp.getString(_nameKey);
+      _avatar = sp.getString(_avatarKey);
     } catch (_) {
       _cookie = null;
       _nickname = null;
+      _uid = null;
+      _name = null;
+      _avatar = null;
     }
     loggedIn.value = _cookie != null;
   }
@@ -62,6 +79,53 @@ class FanqieAuthStore {
   String? get cookieNow => _cookie;
 
   String? get nicknameNow => _nickname;
+
+  String? get uidNow => _uid;
+
+  String? get nameNow => _name;
+
+  String? get avatarNow => _avatar;
+
+  /// 拉取并缓存当前账号的 uid/昵称/头像（未知时只需一次请求）。
+  Future<void> ensureProfile() async {
+    final cookie = await cachedCookie();
+    if (cookie == null) return;
+    if (_uid != null && _uid!.isNotEmpty) return;
+    final inflight = _profileFlight;
+    if (inflight != null) return inflight;
+    final flow = _doEnsureProfile(cookie);
+    _profileFlight = flow;
+    try {
+      await flow;
+    } finally {
+      _profileFlight = null;
+    }
+  }
+
+  Future<void> _doEnsureProfile(String cookie) async {
+    try {
+      final result = await ApiClient.instance.fanqieProfile(cookie: cookie);
+      final uid = '${result['uid'] ?? ''}'.trim();
+      final name = '${result['name'] ?? ''}'.trim();
+      final avatar = '${result['avatar'] ?? ''}'.trim();
+      if (uid.isEmpty && name.isEmpty) return;
+      if (uid.isNotEmpty) _uid = uid;
+      if (name.isNotEmpty) {
+        _name = name;
+        _nickname = name;
+      }
+      if (avatar.isNotEmpty) _avatar = avatar;
+      try {
+        final sp = await SharedPreferences.getInstance();
+        if (uid.isNotEmpty) await sp.setString(_uidKey, uid);
+        if (name.isNotEmpty) await sp.setString(_nameKey, name);
+        if (avatar.isNotEmpty) await sp.setString(_avatarKey, avatar);
+      } catch (_) {}
+      profileRevision.value++;
+    } catch (_) {
+      // 资料加载失败不影响登录态与段评写入。
+    }
+  }
 
   /// Opens the official login window (unless a session is already cached) and
   /// persists the returned cookie. Coalesces concurrent callers into one flow.
@@ -106,6 +170,7 @@ class FanqieAuthStore {
     if (cookie == null || cookie.trim().isEmpty) return null;
     if (!_hasSession(cookie)) return null;
     await _persist(cookie.trim());
+    await ensureProfile();
     return _cookie;
   }
 
@@ -140,14 +205,21 @@ class FanqieAuthStore {
   Future<void> logout() async {
     _cookie = null;
     _nickname = null;
+    _uid = null;
+    _name = null;
+    _avatar = null;
     try {
       final sp = await SharedPreferences.getInstance();
       await sp.remove(_cookieKey);
       await sp.remove(_nicknameKey);
+      await sp.remove(_uidKey);
+      await sp.remove(_nameKey);
+      await sp.remove(_avatarKey);
     } catch (_) {}
     try {
       await _account.invokeMethod<void>('clearSession');
     } catch (_) {}
     loggedIn.value = false;
+    profileRevision.value++;
   }
 }

@@ -8,6 +8,7 @@ import '../../models/chapter_ideas.dart';
 import '../../models/comment_reply.dart';
 import '../../services/reader_preferences.dart';
 import '../../services/paragraph_comment_writer.dart';
+import '../../services/fanqie_auth_store.dart';
 import '../comment_emoji.dart';
 import '../comment_images.dart';
 import '../home/home_design.dart';
@@ -89,6 +90,11 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
   final TextEditingController _composer = TextEditingController();
   bool _sending = false;
 
+  // 当前登录账号（uid 用于判断评论是否属于自己；昵称/头像用于本地占位）。
+  String _myUid = '';
+  String _myName = '';
+  String _myAvatar = '';
+
   Color get _textColor =>
       widget.preset.isDark ? widget.preset.textColor : const Color(0xFF111111);
 
@@ -97,6 +103,10 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
   @override
   void initState() {
     super.initState();
+    _myUid = FanqieAuthStore.instance.uidNow ?? '';
+    _myName = FanqieAuthStore.instance.nameNow ?? '';
+    _myAvatar = FanqieAuthStore.instance.avatarNow ?? '';
+    unawaited(_loadProfile());
     final paragraphs = widget.ideas.withIdeas;
     if (paragraphs.isEmpty) return;
     _paragraph = paragraphs.firstWhere(
@@ -104,6 +114,22 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
       orElse: () => paragraphs.first,
     );
     unawaited(_load());
+  }
+
+  Future<void> _loadProfile() async {
+    try {
+      await FanqieAuthStore.instance.ensureProfile();
+    } catch (_) {}
+    if (!mounted) return;
+    final uid = FanqieAuthStore.instance.uidNow ?? '';
+    final name = FanqieAuthStore.instance.nameNow ?? '';
+    final avatar = FanqieAuthStore.instance.avatarNow ?? '';
+    if (uid == _myUid && name == _myName && avatar == _myAvatar) return;
+    setState(() {
+      _myUid = uid;
+      _myName = name;
+      _myAvatar = avatar;
+    });
   }
 
   @override
@@ -153,7 +179,9 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
     final local = BookComment(
       id: 'local_${DateTime.now().millisecondsSinceEpoch}',
       text: text,
-      userName: '我',
+      userName: _myName.isNotEmpty ? _myName : '我',
+      userAvatar: _myAvatar,
+      userId: _myUid,
       createdAt: DateTime.now(),
     );
     setState(() {
@@ -512,6 +540,7 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
             mutedColor: _mutedColor,
             replyLoader: widget.replyLoader,
             canWrite: _canWrite,
+            myUid: _myUid,
             bookId: widget.bookId,
             itemId: widget.itemId,
             onReply: (commentId, text, replyToUserId, replyToReplyId) =>
@@ -571,6 +600,7 @@ class _CommentRow extends StatefulWidget {
   final BookComment comment;
   final Color textColor;
   final Color mutedColor;
+  final String myUid;
   final Future<CommentReplyPage> Function(String commentId)? replyLoader;
 
   /// Write capabilities. Null when the caller is offline.
@@ -593,6 +623,7 @@ class _CommentRow extends StatefulWidget {
     required this.textColor,
     required this.mutedColor,
     this.replyLoader,
+    this.myUid = '',
     this.canWrite = false,
     this.bookId = '',
     this.itemId = '',
@@ -852,6 +883,8 @@ class _CommentRowState extends State<_CommentRow> {
   Widget build(BuildContext context) {
     if (_deleted) return const SizedBox.shrink();
     final isLocal = comment.id.startsWith('local_');
+    final canDelete = isLocal || comment.canDelete ||
+        (widget.myUid.isNotEmpty && comment.userId == widget.myUid);
     final time = comment.paragraphTime();
     final metaStyle = TextStyle(color: mutedColor, fontSize: 12.5, height: 1.3);
     return Padding(
@@ -917,6 +950,7 @@ class _CommentRowState extends State<_CommentRow> {
                     mutedColor: mutedColor,
                     canWrite: widget.canWrite,
                     bookId: widget.bookId,
+                    myUid: widget.myUid,
                     onChanged: widget.onChanged,
                   ),
                 ],
@@ -1029,6 +1063,8 @@ class _CommentRowState extends State<_CommentRow> {
                           ],
                         ),
                       ),
+                    ],
+                    if (widget.canWrite && canDelete) ...[
                       const SizedBox(width: 16),
                       GestureDetector(
                         key: ValueKey('reader-ideas-delete-${comment.id}'),
@@ -1061,6 +1097,7 @@ class _ReplyList extends StatelessWidget {
 
   final bool canWrite;
   final String bookId;
+  final String myUid;
   final VoidCallback? onChanged;
 
   const _ReplyList({
@@ -1069,6 +1106,7 @@ class _ReplyList extends StatelessWidget {
     required this.mutedColor,
     this.canWrite = false,
     this.bookId = '',
+    this.myUid = '',
     this.onChanged,
   });
 
@@ -1091,6 +1129,7 @@ class _ReplyList extends StatelessWidget {
               mutedColor: mutedColor,
               canWrite: canWrite,
               bookId: bookId,
+              myUid: myUid,
               onChanged: onChanged,
             ),
           if (page.hasMore)
@@ -1113,6 +1152,7 @@ class _ReplyTile extends StatefulWidget {
   final Color mutedColor;
   final bool canWrite;
   final String bookId;
+  final String myUid;
   final VoidCallback? onChanged;
 
   const _ReplyTile({
@@ -1121,6 +1161,7 @@ class _ReplyTile extends StatefulWidget {
     required this.mutedColor,
     this.canWrite = false,
     this.bookId = '',
+    this.myUid = '',
     this.onChanged,
   });
 
@@ -1217,6 +1258,8 @@ class _ReplyTileState extends State<_ReplyTile> {
   Widget build(BuildContext context) {
     if (_deleted) return const SizedBox.shrink();
     final isLocal = reply.id.startsWith('local_');
+    final canDelete = isLocal || reply.canDelete ||
+        (widget.myUid.isNotEmpty && reply.userId == widget.myUid);
     final time = reply.relativeTime();
     final metaStyle = TextStyle(color: widget.mutedColor, fontSize: 11.5);
     return Padding(
@@ -1287,17 +1330,19 @@ class _ReplyTileState extends State<_ReplyTile> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => unawaited(_delete()),
-                        child: Icon(
-                          LucideIcons.trash,
-                          size: 14,
-                          color: widget.mutedColor,
-                          semanticLabel: '删除回复',
+                      if (canDelete) ...[
+                        const SizedBox(width: 16),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => unawaited(_delete()),
+                          child: Icon(
+                            LucideIcons.trash,
+                            size: 14,
+                            color: widget.mutedColor,
+                            semanticLabel: '删除回复',
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ],

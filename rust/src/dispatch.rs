@@ -150,6 +150,8 @@ async fn read_range(path: &Path, offset: u64, length: u64) -> Result<Vec<u8>, St
 /// Routes whose handler reads the POST body rather than URL/query arguments.
 const ACCOUNT_HISTORY_PATH: &str = "/api/v1/account/fanqie/history";
 const ACCOUNT_LIBRARY_PATH: &str = "/api/v1/account/fanqie/library";
+/// Account profile (uid/nickname/avatar) for the signed-in reader.
+const ACCOUNT_PROFILE_PATH: &str = "/api/v1/account/fanqie/profile";
 /// Account-bound paragraph-comment writes (add/reply/digg/delete). Like the
 /// account read routes it takes the login cookie in a bounded POST body.
 const SOCIAL_WRITE_PATH: &str = "/api/v1/account/fanqie/social";
@@ -163,7 +165,7 @@ pub const ACCOUNT_REQUEST_BODY_LIMIT: usize = 16 * 1024;
 /// bodies, so draining them is enough.
 pub fn request_body_limit(path: &str) -> Option<usize> {
     match path {
-        ACCOUNT_HISTORY_PATH | ACCOUNT_LIBRARY_PATH | SOCIAL_WRITE_PATH => {
+        ACCOUNT_HISTORY_PATH | ACCOUNT_LIBRARY_PATH | ACCOUNT_PROFILE_PATH | SOCIAL_WRITE_PATH => {
             Some(ACCOUNT_REQUEST_BODY_LIMIT)
         }
         _ => None,
@@ -213,6 +215,9 @@ pub async fn dispatch(server: &Server, req: &Request) -> Response {
     }
     if path == SOCIAL_WRITE_PATH {
         return crate::endpoints::social_write::handle(ctx, req).await;
+    }
+    if path == ACCOUNT_PROFILE_PATH {
+        return crate::endpoints::account_profile::handle(ctx, req).await;
     }
 
     if path == "/health" {

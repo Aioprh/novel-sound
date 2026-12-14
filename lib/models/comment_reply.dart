@@ -19,6 +19,8 @@ class CommentReply {
     this.userAvatar = '',
     this.diggCount = 0,
     this.createdAt,
+    this.userId = '',
+    this.canDelete = false,
   });
 
   final String id;
@@ -28,6 +30,12 @@ class CommentReply {
   final String userAvatar;
   final int diggCount;
   final DateTime? createdAt;
+
+  /// Upstream author id of this reply (used to tell whether it is mine).
+  final String userId;
+
+  /// Server-side delete permission (`can_user_del` / `mine`).
+  final bool canDelete;
 
   bool get isEmpty => text.trim().isEmpty && imageUrls.isEmpty;
 
@@ -60,6 +68,11 @@ class CommentReply {
     final baseMap = base is Map ? base : const {};
     final stat = raw['stat'];
     final statMap = stat is Map ? stat : const {};
+    final userId = [
+      _string(baseMap['user_id']),
+      _string(user is Map ? user['user_id'] : null),
+      _string(raw['creator_id']),
+    ].firstWhere((value) => value.isNotEmpty, orElse: () => '');
     return CommentReply(
       id: _string(raw['reply_id']),
       text: text,
@@ -68,6 +81,8 @@ class CommentReply {
       userAvatar: _string(baseMap['user_avatar']),
       diggCount: _int(statMap['digg_count']),
       createdAt: _timestamp(common['create_timestamp']),
+      userId: userId,
+      canDelete: raw['can_user_del'] == true || raw['mine'] == true,
     );
   }
 }
