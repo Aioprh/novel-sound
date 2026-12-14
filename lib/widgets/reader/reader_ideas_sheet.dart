@@ -136,6 +136,9 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
       _insertLocalComment(text);
       widget.onPosted?.call(paragraph.paraIndex);
       _toast('评论已发布');
+      // 评论无审核、发布即可见：立即与拉取服务端对齐，用真实条目（昵称/头像/
+      // comment_id，带回复与删除操作）替换本地占位；若服务端尚未返回则保留本地。
+      unawaited(_syncAfterPost());
     } catch (error) {
       if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
     } finally {
@@ -163,6 +166,38 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
         nextOffset: page?.nextOffset ?? 0,
       );
     });
+  }
+
+  /// 发评后与服务端对齐：拉到服务端第一页，用真实评论替换同文本的本地占位
+  /// （拿到真实昵称/头像/comment_id 及回复、删除操作）；服务端尚未包含的本地
+  /// 条目继续保留在顶部，避免发完“消失”。
+  Future<void> _syncAfterPost() async {
+    final paragraph = _paragraph;
+    if (paragraph == null) return;
+    try {
+      final page = await widget.loadComments(paragraph, null);
+      if (!mounted) return;
+      final locals = (_page?.comments ?? const <BookComment>[])
+          .where((c) => c.id.startsWith('local_'))
+          .toList();
+      final serverTexts = page.comments.map((c) => c.text).toSet();
+      final keep = [
+        for (final l in locals)
+          if (!serverTexts.contains(l.text)) l,
+      ];
+      setState(() {
+        _page = BookCommentPage(
+          comments: List.unmodifiable([...keep, ...page.comments]),
+          totalCount: page.totalCount + keep.length,
+          scoreCount: page.scoreCount,
+          scoreContext: page.scoreContext,
+          hasMore: page.hasMore,
+          nextOffset: page.nextOffset,
+        );
+      });
+    } catch (_) {
+      // 对齐失败保留本地条目即可。
+    }
   }
 
   void _toast(String message) {
@@ -664,11 +699,39 @@ class _CommentRowState extends State<_CommentRow> {
           cursor: existing?.cursor ?? '',
         );
       });
+      unawaited(_syncRepliesAfterPost());
     } catch (_) {
       // Error toast already shown by the sheet.
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// 回复后与服务端对齐：拉一次该评论的回复，用真实回复替换同文本的本地占位，
+  /// 服务端尚未返回的本地条目继续保留。
+  Future<void> _syncRepliesAfterPost() async {
+    final loader = widget.replyLoader;
+    if (loader == null) return;
+    try {
+      final page = await loader(comment.id);
+      if (!mounted) return;
+      final locals = (_replies?.replies ?? const <CommentReply>[])
+          .where((r) => r.id.startsWith('local_'))
+          .toList();
+      final serverTexts = page.replies.map((r) => r.text).toSet();
+      final keep = [
+        for (final l in locals)
+          if (!serverTexts.contains(l.text)) l,
+      ];
+      setState(() {
+        _replies = CommentReplyPage(
+          replies: List.unmodifiable([...keep, ...page.replies]),
+          totalCount: page.totalCount + keep.length,
+          hasMore: page.hasMore,
+          cursor: page.cursor,
+        );
+      });
+    } catch (_) {}
   }
 
   Future<void> _delete() async {
