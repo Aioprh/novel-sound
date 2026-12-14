@@ -65,7 +65,10 @@ env:
   # fails here instead of being published. The matching keystore is stored
   # as a repository secret.
   RELEASE_SIGNER_SHA256: 'e8471cd8a935fd71fd8197355b5558d245449d5bc8294f60f88616f60451c550'
-  FQAPP_USE_MAVEN_MIRRORS: 'false'
+  # Fork/CI runners hit Maven Central 429 (shared IP throttling); the built-in
+  # Aliyun mirror switch avoids it. Set false to fall back to the official
+  # repositories when the mirror lacks an artifact.
+  FQAPP_USE_MAVEN_MIRRORS: 'true'
   # workers.max / CMAKE_BUILD_PARALLEL_LEVEL stay at 2. Raising them to 4 was
   # measured and made things WORSE on the 4-vCPU / 16 GB runner: the release APK
   # compile went 220s -> 342s and :app:testDebugUnitTest 66s -> 91s, i.e. the
