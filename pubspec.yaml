@@ -101,6 +101,8 @@ flutter:
   uses-material-design: true
 
   assets:
+    # 番茄别名书名表（按渠道/版本改名，搜索/目录仍返回旧书名时用于展示与置顶）。
+    - assets/book_aliases.json
     - assets/licenses/sync_storage.txt
     - assets/config/config.json
     - assets/config/filter.json

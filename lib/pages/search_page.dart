@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/media_item.dart';
 import '../models/media_id.dart';
 import '../models/search_discovery.dart';
+import '../services/book_alias.dart';
 import '../services/api_client.dart';
 import '../services/app_theme_style.dart';
 import '../services/backend_transport.dart';
@@ -314,6 +315,7 @@ class _SearchPageState extends State<SearchPage> {
     unawaited(_loadLayout());
     unawaited(_loadMinimumScore());
     unawaited(_loadHotSearch());
+    unawaited(_loadAliases());
     final initial = widget.initialQuery?.trim() ?? '';
     if (initial.isNotEmpty) {
       _ctrl.text = initial;
@@ -327,6 +329,43 @@ class _SearchPageState extends State<SearchPage> {
         _searchFocus.requestFocus();
       });
     }
+  }
+
+  Future<void> _loadAliases() async {
+    await BookAlias.instance.ensureLoaded();
+    if (!mounted) return;
+    setState(_applyAliasTitles);
+  }
+
+  /// 把已加载的别名书名应用到现有结果（只改展示标题，不改 id）。
+  void _applyAliasTitles() {
+    for (final feed in _feeds) {
+      for (var i = 0; i < feed.items.length; i++) {
+        final item = feed.items[i];
+        final alias = BookAlias.instance.name(item.id);
+        if (alias.isNotEmpty && item.title != alias) {
+          feed.items[i] = item.copyWith(title: alias);
+        }
+      }
+    }
+  }
+
+  /// 命中别名的书置顶（番茄改过名，不置顶时用户容易认不出）。
+  void _pinAliasHits(_SearchFeed feed) {
+    final hits = <MediaItem>[];
+    final rest = <MediaItem>[];
+    for (final item in feed.items) {
+      if (BookAlias.instance.matches(item.id, _query)) {
+        hits.add(item);
+      } else {
+        rest.add(item);
+      }
+    }
+    if (hits.isEmpty) return;
+    feed.items
+      ..clear()
+      ..addAll(hits)
+      ..addAll(rest);
   }
 
   Future<void> _loadLayout() async {
@@ -939,9 +978,11 @@ class _SearchPageState extends State<SearchPage> {
       final loader = widget.searchLoader ?? ApiClient.instance.searchTabs;
       _activeRequest?.cancel();
       final request = _activeRequest = BackendRequest();
+      // 带标点的长书名按标点切出第一段作为实际搜索词（整串难召回）。
+      final requestQuery = BookAlias.queryOf(_query);
       final tabs = await ApiClient.instance.withCancellation(
         request,
-        () => loader(_query, tabType: category.tabType, offset: offset),
+        () => loader(requestQuery, tabType: category.tabType, offset: offset),
       );
       if (!mounted || generation != _requestGeneration) return;
 
@@ -961,10 +1002,15 @@ class _SearchPageState extends State<SearchPage> {
       );
       final before = feed.items.where(_matchesScore).length;
       setState(() {
-        for (final item in page.items) {
-          if (item.id.isEmpty ||
-              (category.kind != null && item.kind != category.kind)) {
+        for (final raw in page.items) {
+          if (raw.id.isEmpty ||
+              (category.kind != null && raw.kind != category.kind)) {
             continue;
+          }
+          var item = raw;
+          final alias = BookAlias.instance.name(item.id);
+          if (alias.isNotEmpty && item.title != alias) {
+            item = item.copyWith(title: alias);
           }
           if (feed.seen.add('${item.kind}:${item.id}')) feed.items.add(item);
         }
@@ -973,6 +1019,7 @@ class _SearchPageState extends State<SearchPage> {
         if (feed.hasMore) feed.nextOffset = next!;
         feed.initialized = true;
         feed.loading = false;
+        if (offset == 0) _pinAliasHits(feed);
       });
       // A filtered-empty or duplicate page can still advance. Leave a manual
       // continuation instead of chaining requests without new visible results.
