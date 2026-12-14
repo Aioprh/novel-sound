@@ -350,6 +350,51 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
+  /// 别名书名可能还没进上游搜索索引（上游仍按旧书名召回）：结果里没有的
+  /// 别名命中书，按 bid 拉一次详情补进来并置顶，这样用新书名也能搜到。
+  Future<void> _injectAliasHits(int index, int generation) async {
+    if (widget.searchLoader != null || _shuqiSource || _idQuery != null) return;
+    final category = _categories[index];
+    if (category != SearchCategory.general && category != SearchCategory.book) {
+      return;
+    }
+    await BookAlias.instance.ensureLoaded();
+    if (!mounted || generation != _requestGeneration) return;
+    final bids = BookAlias.instance.bidsMatching(_query);
+    if (bids.isEmpty) return;
+    final feed = _feeds[index];
+    final existing = feed.items.map((item) => item.id).toSet();
+    final missing = bids.where((bid) => !existing.contains(bid)).toList();
+    if (missing.isEmpty) return;
+    final fetched = await Future.wait(missing.map((bid) async {
+      if (!isValidMediaId(bid)) return null;
+      try {
+        return await ApiClient.instance.lookupMediaById(bid);
+      } catch (_) {
+        return null;
+      }
+    }));
+    if (!mounted || generation != _requestGeneration) return;
+    final injected = <MediaItem>[];
+    for (final item in fetched) {
+      if (item == null || item.id.isEmpty) continue;
+      // 书籍详情条目未带 kind 时按小说处理，避免在「小说」页签被筛掉。
+      if (category.kind == 'book' && item.kind.isNotEmpty && item.kind != 'book') {
+        continue;
+      }
+      var entry = item;
+      final alias = BookAlias.instance.name(item.id);
+      if (alias.isNotEmpty && entry.title != alias) {
+        entry = entry.copyWith(title: alias);
+      }
+      if (feed.seen.add('${entry.kind}:${entry.id}')) injected.add(entry);
+    }
+    if (injected.isEmpty) return;
+    setState(() {
+      feed.items.insertAll(0, injected);
+    });
+  }
+
   /// 命中别名的书置顶（番茄改过名，不置顶时用户容易认不出）。
   void _pinAliasHits(_SearchFeed feed) {
     final hits = <MediaItem>[];
@@ -1021,6 +1066,7 @@ class _SearchPageState extends State<SearchPage> {
         feed.loading = false;
         if (offset == 0) _pinAliasHits(feed);
       });
+      if (offset == 0) unawaited(_injectAliasHits(index, generation));
       // A filtered-empty or duplicate page can still advance. Leave a manual
       // continuation instead of chaining requests without new visible results.
       if (feed.items.where(_matchesScore).length > before) {

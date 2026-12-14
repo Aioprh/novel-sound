@@ -5,7 +5,8 @@
 /// 搜索时用别名命中并置顶，界面上优先展示别名；也用于把带标点的长书名
 /// 按标点切出第一段作为实际搜索词（整串很难被搜索接口召回）。
 ///
-/// 数据只命中已返回的结果条目（改名展示 + 置顶），不会凭空造出搜索结果。
+/// 上游搜索索引可能仍按旧书名，直接用新别名搜不到时由搜索页按命中 bid
+/// 拉详情补进结果（见 `SearchPage._injectAliasHits`）。
 library;
 
 import 'dart:async';
@@ -59,6 +60,15 @@ class BookAlias {
   String name(String? bid) {
     final names = _names[(bid ?? '').trim()];
     return names == null || names.isEmpty ? '' : names.first;
+  }
+
+  /// 别名表中名称命中该关键词的所有 bid（按表内顺序）。
+  List<String> bidsMatching(String keyword) {
+    final result = <String>[];
+    for (final entry in _names.entries) {
+      if (matchesNames(entry.value, keyword)) result.add(entry.key);
+    }
+    return result;
   }
 
   /// 关键词是否命中某本书的别名（标点拆分后任一段命中即算）。
