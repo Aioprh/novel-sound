@@ -170,7 +170,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
     return '';
   }
 
-  /// 发段评成功后让该段气泡立即 +1（本地先行，服务端审核通过后自然对齐）。
+  /// 发段评成功后让该段气泡立即 +1（本地先行，下次拉取服务端数据时对齐）。
   void _bumpParagraphIdeas(int paraIndex) {
     final current = _ideas;
     final paragraphs = [...current.paragraphs];

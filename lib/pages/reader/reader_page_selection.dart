@@ -393,7 +393,10 @@ extension _ReaderPageSelection on _ReaderPageState {
       paraIndex: paraIndex,
       paraContent: paraText,
     );
-    if (posted == true && mounted) _showMessage('评论已提交，审核通过后显示');
+    if (posted == true) {
+      _bumpParagraphIdeas(paraIndex);
+      if (mounted) _showMessage('评论已发布');
+    }
   }
 
   Future<void> _markMissedSelection() async {

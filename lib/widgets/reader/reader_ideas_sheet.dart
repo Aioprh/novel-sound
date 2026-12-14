@@ -135,7 +135,7 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
       if (!mounted) return;
       _insertLocalComment(text);
       widget.onPosted?.call(paragraph.paraIndex);
-      _toast('评论已提交，审核通过后显示');
+      _toast('评论已发布');
     } catch (error) {
       if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
     } finally {
@@ -143,8 +143,8 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
     }
   }
 
-  /// 把刚发出的评论立即插入本地列表（带「审核中」标记），这样用户马上能
-  /// 看到自己发的；服务端审核通过后重载会以正式数据替换。
+  /// 把刚发出的评论立即插入本地列表，这样用户马上能看到自己发的。
+  /// 评论发布后即可见（无审核环节），列表重载时会以服务端数据对齐。
   void _insertLocalComment(String text) {
     final page = _page;
     final local = BookComment(
@@ -188,7 +188,7 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
         replyToUserId: replyToUserId,
         replyToReplyId: replyToReplyId,
       );
-      if (mounted) _toast('回复已提交，审核通过后显示');
+      if (mounted) _toast('回复已发布');
     } catch (error) {
       if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
       rethrow;
@@ -647,7 +647,7 @@ class _CommentRowState extends State<_CommentRow> {
       await onReply(comment.id, text, '', '');
       _replyInput.clear();
       if (!mounted) return;
-      // 本地立即插入这条回复（审核中），避免重载服务端列表时把刚发的冲掉。
+      // 本地立即插入这条回复，避免重载服务端列表时把刚发的冲掉。
       final existing = _replies;
       final local = CommentReply(
         id: 'local_${DateTime.now().millisecondsSinceEpoch}',
@@ -828,13 +828,6 @@ class _CommentRowState extends State<_CommentRow> {
                           color: HomePalette.accent,
                           fontSize: 11,
                         ),
-                      ),
-                    ],
-                    if (isLocal) ...[
-                      const SizedBox(width: 5),
-                      Text(
-                        '审核中',
-                        style: TextStyle(color: mutedColor, fontSize: 11),
                       ),
                     ],
                   ],
@@ -1196,7 +1189,6 @@ class _ReplyTileState extends State<_ReplyTile> {
                       ),
                       if (time.isNotEmpty)
                         TextSpan(text: '  $time', style: metaStyle),
-                      if (isLocal) TextSpan(text: '  审核中', style: metaStyle),
                       // Image-only replies would otherwise leave a blank line.
                       if (reply.text.isNotEmpty)
                         ...commentEmojiSpans('\n${reply.text}', fontSize: 13.5),
