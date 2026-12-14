@@ -102,19 +102,14 @@ fn failure(status: u16, message: &str) -> Response {
 
 fn has_session(cookie: &str) -> bool {
     cookie.split(';').any(|part| {
-        part.trim()
-            .split_once('=')
-            .is_some_and(|(key, value)| {
-                matches!(key, "sessionid" | "sessionid_ss" | "sid_tt")
-                    && !value.is_empty()
-            })
+        part.trim().split_once('=').is_some_and(|(key, value)| {
+            matches!(key, "sessionid" | "sessionid_ss" | "sid_tt") && !value.is_empty()
+        })
     })
 }
 
 fn numeric_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 19
-        && value.bytes().all(|b| b.is_ascii_digit())
+    !value.is_empty() && value.len() <= 19 && value.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Shared `business_param` for the write bodies. The official client sends the
