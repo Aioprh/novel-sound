@@ -5,7 +5,6 @@ import '../../pages/about_page.dart';
 import '../../pages/cached_books_page.dart';
 import '../../pages/cached_dramas_page.dart';
 import '../../pages/library_backup_page.dart';
-import '../../pages/online_shelf_page.dart';
 import '../../pages/settings_page.dart';
 import '../../services/app_style_tokens.dart';
 import '../home/home_sheet.dart';
@@ -35,14 +34,6 @@ class MineEntries extends StatelessWidget {
           subtitle: '管理小说与短剧的离线内容',
           icon: CupertinoIcons.tray_arrow_down,
           onTap: () => _showCacheChoices(context),
-        ),
-        SizedBox(height: style.entryGap),
-        FeatureEntry(
-          key: const ValueKey('mine-online-shelf'),
-          title: '番茄账号书架',
-          subtitle: '登录后查看并加入云端书架作品',
-          icon: CupertinoIcons.cloud_download,
-          onTap: () => _push(context, const OnlineShelfPage()),
         ),
         SizedBox(height: style.entryGap),
         FeatureEntry(
