@@ -109,6 +109,11 @@ extension _ReaderPageIdeas on _ReaderPageState {
           child: ReaderIdeasSheet(
             ideas: ideaSnapshot,
             preset: _effectivePreset,
+            bookId: widget.bookId,
+            itemId: chapter.itemId,
+            itemVersion: chapter.version.isNotEmpty
+                ? chapter.version
+                : ideaSnapshot.itemVersion,
             // Each bubble opens only that paragraph's comments.
             initialParaIndex: focusParaIndex,
             loadComments: (paragraph, cursor) async {

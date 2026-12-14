@@ -22,6 +22,7 @@ pub mod reader_video;
 pub mod router;
 pub mod search;
 pub mod session;
+pub mod social_write;
 pub mod shuqi;
 pub mod toutiao;
 pub mod util;

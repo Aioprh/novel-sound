@@ -924,6 +924,114 @@ class ApiClient {
     );
   }
 
+  // --- Paragraph comments (段评) writes ------------------------------------
+  //
+  // These are account-bound: they carry the reader's `sessionid` cookie in a
+  // bounded POST body (never in the URL) and the Rust core signs the request.
+  // The wire protocol mirrors the book-source fqDp* family.
+
+  /// Common POST helper for the account-bound social write endpoint.
+  Future<Map<String, dynamic>> _socialWrite(Map<String, dynamic> payload) async {
+    final response = await _get(
+      '$_base/api/v1/account/fanqie/social',
+      method: 'POST',
+      body: Uint8List.fromList(utf8.encode(jsonEncode(payload))),
+    );
+    final map = await _decodeAsync(response);
+    final code = map['code'];
+    final codeInt = code is int ? code : int.tryParse('$code');
+    if (codeInt != null && codeInt != 0 && codeInt != 200) {
+      throw ApiException(
+        '${map['message'] ?? '操作失败'}',
+        upstreamCode: codeInt,
+      );
+    }
+    return map;
+  }
+
+  /// Posts a new paragraph comment.
+  ///
+  /// [paraIndex] is the 0-based body paragraph index (title excluded);
+  /// [paraContent] is a snapshot of the anchored paragraph text.
+  Future<Map<String, dynamic>> addParagraphComment({
+    required String cookie,
+    required String bookId,
+    required String itemId,
+    required int paraIndex,
+    required String paraContent,
+    required String text,
+    String? deviceId,
+  }) => _socialWrite({
+    'action': 'add',
+    'cookie': cookie,
+    if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+    'book_id': bookId,
+    'item_id': itemId,
+    'para_index': paraIndex,
+    'para_content': paraContent,
+    'text': text,
+  });
+
+  /// Replies to a paragraph comment or to another reply.
+  Future<Map<String, dynamic>> replyParagraphComment({
+    required String cookie,
+    required String bookId,
+    required String itemId,
+    required String commentId,
+    required String text,
+    String replyToUserId = '',
+    String replyToReplyId = '',
+    String? deviceId,
+  }) => _socialWrite({
+    'action': 'reply',
+    'cookie': cookie,
+    if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+    'book_id': bookId,
+    'item_id': itemId,
+    'comment_id': commentId,
+    'reply_to_user_id': replyToUserId,
+    'reply_to_reply_id': replyToReplyId,
+    'text': text,
+  });
+
+  /// Likes or cancels a like on a comment/reply (`comment/do_action`).
+  Future<Map<String, dynamic>> diggParagraphComment({
+    required String cookie,
+    required String bookId,
+    required String commentId,
+    required bool liked,
+    bool isReply = false,
+    bool isChapter = false,
+    String? deviceId,
+  }) => _socialWrite({
+    'action': 'digg',
+    'cookie': cookie,
+    if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+    'book_id': bookId,
+    'comment_id': commentId,
+    'liked': liked,
+    'is_reply': isReply,
+    'is_chapter': isChapter,
+  });
+
+  /// Deletes one's own comment/reply.
+  Future<Map<String, dynamic>> deleteParagraphComment({
+    required String cookie,
+    required String bookId,
+    required String commentId,
+    bool isReply = false,
+    bool isChapter = false,
+    String? deviceId,
+  }) => _socialWrite({
+    'action': 'delete',
+    'cookie': cookie,
+    if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+    'book_id': bookId,
+    'comment_id': commentId,
+    'is_reply': isReply,
+    'is_chapter': isChapter,
+  });
+
   // --- Discovery: suggestions, hot search, authors, ranks ------------------
 
   /// Query suggestions for the text being typed. Returns an empty list on

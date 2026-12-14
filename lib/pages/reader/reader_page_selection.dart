@@ -270,6 +270,7 @@ extension _ReaderPageSelection on _ReaderPageState {
       showListening: true,
       showBookmark: true,
       showAi: _currentAiView?.aiEnabled == true,
+      showComment: !widget.localOnly,
       avoidBottom: avoidBottom,
       classic: AppUiScope.isClassic(context),
     );
@@ -284,6 +285,7 @@ extension _ReaderPageSelection on _ReaderPageState {
         showBookmark: true,
         maxWidth: (view.width - 20).clamp(0.0, double.infinity),
         showAi: _currentAiView?.aiEnabled == true,
+        showComment: !widget.localOnly,
         isDark: preset.isDark,
         belowAnchor: below,
         onAction: (action) {
@@ -360,7 +362,38 @@ extension _ReaderPageSelection on _ReaderPageState {
         );
       case ReaderParagraphAction.missedChange:
         await _markMissedSelection();
+      case ReaderParagraphAction.comment:
+        await _composeParagraphComment(selection, layout);
     }
+  }
+
+  /// Opens a composer anchored to the long-pressed paragraph. The paragraph
+  /// index comes from the layout block's `paraIndex` (the same id the bubbles
+  /// and the ideas list use); the anchored text is the block's own text.
+  Future<void> _composeParagraphComment(
+    ReaderTextSelection selection,
+    ReaderChapterLayout layout,
+  ) async {
+    final block = layout.blockAtOffset(selection.start);
+    if (block == null) {
+      _showMessage('无法定位该段落');
+      return;
+    }
+    final paraIndex = block.paraIndex;
+    if (paraIndex == null || paraIndex < 0) {
+      _showMessage('该段落暂不支持段评');
+      return;
+    }
+    final paraText = block.text;
+    final posted = await showParagraphComposeSheet(
+      context,
+      bookId: widget.bookId,
+      itemId: _chapter.itemId,
+      itemVersion: _chapter.version,
+      paraIndex: paraIndex,
+      paraContent: paraText,
+    );
+    if (posted == true && mounted) _showMessage('评论已提交，审核通过后显示');
   }
 
   Future<void> _markMissedSelection() async {

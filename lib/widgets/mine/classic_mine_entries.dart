@@ -7,6 +7,7 @@ import '../../pages/about_page.dart';
 import '../../pages/cached_books_page.dart';
 import '../../pages/cached_dramas_page.dart';
 import '../../pages/library_backup_page.dart';
+import '../../pages/online_shelf_page.dart';
 import '../home/home_design.dart';
 import '../home/home_shelf.dart';
 import '../home/home_sheet.dart';
@@ -131,6 +132,11 @@ class ClassicMineEntries extends StatelessWidget {
               onTap: () => _push(context, const LibraryBackupPage()),
             ),
           ],
+          ClassicMineEntryRow(
+            icon: LucideIcons.cloud_download,
+            label: '番茄账号书架',
+            onTap: () => _push(context, const OnlineShelfPage()),
+          ),
           ClassicMineEntryRow(
             icon: LucideIcons.info,
             label: '关于',

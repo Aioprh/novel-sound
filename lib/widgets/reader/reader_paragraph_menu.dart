@@ -24,6 +24,8 @@ enum ReaderParagraphAction {
   removeUnderline,
   bookmark,
   missedChange,
+  /// Compose a paragraph comment (段评) anchored to the long-pressed paragraph.
+  comment,
 }
 
 /// Floating action bar for a long-pressed paragraph or a dragged selection.
@@ -75,6 +77,9 @@ class ReaderParagraphMenu extends StatelessWidget {
   final bool showListening;
   final bool showBookmark;
   final bool showAi;
+
+  /// Show the 发段评 action for a whole-paragraph long press.
+  final bool showComment;
   final double? maxWidth;
 
   /// True when the bar sits below the touched line. Kept because the reader
@@ -96,6 +101,7 @@ class ReaderParagraphMenu extends StatelessWidget {
     this.showListening = true,
     this.showBookmark = false,
     this.showAi = false,
+    this.showComment = false,
     this.maxWidth,
     this.belowAnchor = true,
   });
@@ -107,9 +113,13 @@ class ReaderParagraphMenu extends StatelessWidget {
     bool showListening = true,
     bool showBookmark = false,
     bool showAi = false,
+    bool showComment = false,
   }) {
     final base = paragraphScoped ? (showListening ? 3 : 2) : 2;
-    return base + (showBookmark ? 1 : 0) + (showAi ? 1 : 0);
+    return base +
+        (showBookmark ? 1 : 0) +
+        (showAi ? 1 : 0) +
+        (showComment && paragraphScoped ? 1 : 0);
   }
 
   /// Clamped top-left for the bar anchored at [anchor] (window coordinates),
@@ -133,6 +143,7 @@ class ReaderParagraphMenu extends StatelessWidget {
     bool showListening = true,
     bool showBookmark = false,
     bool showAi = false,
+    bool showComment = false,
     double avoidBottom = 0,
     bool classic = false,
   }) {
@@ -143,6 +154,7 @@ class ReaderParagraphMenu extends StatelessWidget {
       showListening: showListening,
       showBookmark: showBookmark,
       showAi: showAi,
+      showComment: showComment,
     );
     // The classic bar's arrow takes layout space and its items are narrower
     // and shorter; both numbers must match what the widget renders or the bar
@@ -239,6 +251,13 @@ class ReaderParagraphMenu extends StatelessWidget {
                         : ReaderParagraphAction.underline,
                   ),
                 ),
+                if (paragraphScoped && showComment)
+                  _Item(
+                    key: const ValueKey('reader-action-comment'),
+                    icon: CupertinoIcons.bubble_left_bubble_right,
+                    label: '发段评',
+                    onTap: () => onAction(ReaderParagraphAction.comment),
+                  ),
               ],
             ),
           ),
@@ -258,6 +277,7 @@ class ReaderParagraphMenu extends StatelessWidget {
       showListening: showListening,
       showBookmark: showBookmark,
       showAi: showAi,
+      showComment: showComment,
     );
     final barWidth = count * _classicItemWidth + _classicMultiPadding * 2;
     // The caller anchors the bar against the overlay's local width; the
@@ -341,6 +361,13 @@ class ReaderParagraphMenu extends StatelessWidget {
                       icon: LucideIcons.sparkles,
                       label: '漏改了',
                       onTap: () => onAction(ReaderParagraphAction.missedChange),
+                    ),
+                  if (paragraphScoped && showComment)
+                    _ClassicItem(
+                      key: const ValueKey('reader-action-comment'),
+                      icon: LucideIcons.message_circle,
+                      label: '发段评',
+                      onTap: () => onAction(ReaderParagraphAction.comment),
                     ),
                 ],
               ),

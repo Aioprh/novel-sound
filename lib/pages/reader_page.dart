@@ -58,6 +58,7 @@ import '../services/haptic_preferences.dart';
 import '../services/volume_key.dart';
 import '../services/reader_bookmark_store.dart';
 import '../services/playlet_share.dart';
+import '../widgets/reader/paragraph_compose_sheet.dart';
 import '../services/reader_full_search.dart';
 import '../services/reader_history.dart';
 import '../services/audio_preferences.dart';

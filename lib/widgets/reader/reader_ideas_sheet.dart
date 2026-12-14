@@ -7,6 +7,7 @@ import '../../models/book_comment.dart';
 import '../../models/chapter_ideas.dart';
 import '../../models/comment_reply.dart';
 import '../../services/reader_preferences.dart';
+import '../../services/paragraph_comment_writer.dart';
 import '../comment_emoji.dart';
 import '../comment_images.dart';
 import '../home/home_design.dart';
@@ -30,10 +31,14 @@ class ReaderIdeasSheet extends StatefulWidget {
   final int? initialParaIndex;
 
   /// Loads a comment's replies on first expand; null disables the affordance.
-  ///
-  /// Replies are read-only here for the same reason as the detail page: the
-  /// backend exposes counts but no reaction writes (issue #95).
+  /// When a reply loader is present, reply/like/delete actions are enabled.
   final Future<CommentReplyPage> Function(String commentId)? replyLoader;
+
+  /// Book/chapter identity for account-bound write actions. When empty the
+  /// sheet stays read-only (offline/injected callers).
+  final String bookId;
+  final String itemId;
+  final String itemVersion;
 
   const ReaderIdeasSheet({
     super.key,
@@ -42,6 +47,9 @@ class ReaderIdeasSheet extends StatefulWidget {
     required this.preset,
     this.initialParaIndex,
     this.replyLoader,
+    this.bookId = '',
+    this.itemId = '',
+    this.itemVersion = '',
   });
 
   @override
@@ -63,12 +71,20 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
   bool _failed = false;
   final ScrollController _scroll = ScrollController();
 
+  /// True when the caller provided a live book/chapter identity and network
+  /// writes are allowed (not an injected offline caller).
+  bool get _canWrite =>
+      widget.bookId.isNotEmpty &&
+      widget.itemId.isNotEmpty &&
+      widget.replyLoader != null;
+
+  final TextEditingController _composer = TextEditingController();
+  bool _sending = false;
+
   Color get _textColor =>
       widget.preset.isDark ? widget.preset.textColor : const Color(0xFF111111);
 
   Color get _mutedColor => const Color(0xFF999999);
-
-  bool get _nearEnd => _scroll.hasClients && _scroll.position.extentAfter < 400;
 
   @override
   void initState() {
@@ -84,15 +100,85 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
 
   @override
   void dispose() {
+    _composer.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  /// Pagination runs on scroll notifications only. The request goes out as soon
-  /// as the footer comes into view, hiding the network latency under the
-  /// ongoing motion; the append itself waits for the motion to stop — laying
-  /// out twenty fresh rows mid-fling shows up as a dropped frame (measured
-  /// 28-41ms in the frame-cost test).
+  /// Submits a top-level paragraph comment from the bottom composer.
+  Future<void> _sendTopLevel() async {
+    final text = _composer.text.trim();
+    final paragraph = _paragraph;
+    if (text.isEmpty || paragraph == null || _sending) return;
+    if (text.length > 200) {
+      _toast('最多200字');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await ParagraphCommentWriter.instance.add(
+        bookId: widget.bookId,
+        itemId: widget.itemId,
+        paraIndex: paragraph.paraIndex,
+        paraContent: '',
+        text: text,
+      );
+      _composer.clear();
+      if (!mounted) return;
+      _toast('评论已提交，审核通过后显示');
+      // Reload this paragraph so a newly visible comment appears.
+      unawaited(_load());
+    } catch (error) {
+      if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  /// Posts a reply to a comment (or to another reply when ids are given).
+  Future<void> _submitReply({
+    required String commentId,
+    required String text,
+    String replyToUserId = '',
+    String replyToReplyId = '',
+  }) async {
+    try {
+      await ParagraphCommentWriter.instance.reply(
+        bookId: widget.bookId,
+        itemId: widget.itemId,
+        commentId: commentId,
+        text: text,
+        replyToUserId: replyToUserId,
+        replyToReplyId: replyToReplyId,
+      );
+      if (mounted) _toast('回复已提交，审核通过后显示');
+    } catch (error) {
+      if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
+      rethrow;
+    }
+  }
+
+  /// Deletes one's own comment/reply after the row's confirmation.
+  Future<void> _deleteComment(String commentId) async {
+    try {
+      await ParagraphCommentWriter.instance.delete(
+        bookId: widget.bookId,
+        commentId: commentId,
+      );
+      if (mounted) _toast('已删除');
+    } catch (error) {
+      if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
+      rethrow;
+    }
+  }
+
   bool _onScrollNotification(ScrollNotification notification) {
     if (notification is ScrollEndNotification) {
       unawaited(_settleAfterScroll());
@@ -104,6 +190,8 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
     }
     return false;
   }
+
+  bool get _nearEnd => _scroll.hasClients && _scroll.position.extentAfter < 400;
 
   /// Runs once the motion has stopped: apply a held page, then keep feeding
   /// pages while the reader stays parked near the end of the list.
@@ -249,6 +337,58 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
             ),
           ),
           Expanded(child: _commentArea()),
+          if (_canWrite) _composerBar(),
+        ],
+      ),
+    );
+  }
+
+  /// Bottom input row for posting a top-level comment on the focused
+  /// paragraph. Kept compact so the comment list stays tall (heightFactor 0.69).
+  Widget _composerBar() {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    return Container(
+      decoration: BoxDecoration(
+        color: widget.preset.isDark ? const Color(0xFF1C1C1C) : Colors.white,
+        border: Border(
+          top: BorderSide(color: _mutedColor.withValues(alpha: 0.2), width: 0.5),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(12, 8, 12, 8 + inset),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _composer,
+              maxLines: 1,
+              maxLength: 200,
+              style: TextStyle(color: _textColor, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: '写段评…（最多200字）',
+                hintStyle: TextStyle(color: _mutedColor, fontSize: 13),
+                counterText: '',
+                filled: true,
+                fillColor: widget.preset.isDark
+                    ? const Color(0xFF2A2A2A)
+                    : const Color(0xFFF2F2F2),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+              ),
+              onSubmitted: (_) => unawaited(_sendTopLevel()),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            key: const Key('reader-ideas-send'),
+            onPressed: _sending ? null : () => unawaited(_sendTopLevel()),
+            child: Text(_sending ? '发送中' : '发送'),
+          ),
         ],
       ),
     );
@@ -306,6 +446,18 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
             textColor: _textColor,
             mutedColor: _mutedColor,
             replyLoader: widget.replyLoader,
+            canWrite: _canWrite,
+            bookId: widget.bookId,
+            itemId: widget.itemId,
+            onReply: (commentId, text, replyToUserId, replyToReplyId) =>
+                _submitReply(
+              commentId: commentId,
+              text: text,
+              replyToUserId: replyToUserId,
+              replyToReplyId: replyToReplyId,
+            ),
+            onDelete: (commentId) => _deleteComment(commentId),
+            onChanged: () => unawaited(_load()),
           );
         },
       ),
@@ -356,11 +508,32 @@ class _CommentRow extends StatefulWidget {
   final Color mutedColor;
   final Future<CommentReplyPage> Function(String commentId)? replyLoader;
 
+  /// Write capabilities. Null when the caller is offline.
+  final bool canWrite;
+  final String bookId;
+  final String itemId;
+
+  /// (commentId, text, replyToUserId, replyToReplyId)
+  final Future<void> Function(
+    String commentId,
+    String text,
+    String replyToUserId,
+    String replyToReplyId,
+  )? onReply;
+  final Future<void> Function(String commentId)? onDelete;
+  final VoidCallback? onChanged;
+
   const _CommentRow({
     required this.comment,
     required this.textColor,
     required this.mutedColor,
     this.replyLoader,
+    this.canWrite = false,
+    this.bookId = '',
+    this.itemId = '',
+    this.onReply,
+    this.onDelete,
+    this.onChanged,
   });
 
   @override
@@ -372,9 +545,120 @@ class _CommentRowState extends State<_CommentRow> {
   bool _loading = false;
   bool _failed = false;
 
+  // Local write state (optimistic, reset on reload).
+  bool? _liked;
+  int? _diggCount;
+  bool _deleted = false;
+  bool _replying = false;
+  bool _busy = false;
+  final TextEditingController _replyInput = TextEditingController();
+
   BookComment get comment => widget.comment;
   Color get textColor => widget.textColor;
   Color get mutedColor => widget.mutedColor;
+
+  int get _effectiveDigg => _diggCount ?? comment.diggCount;
+  bool get _effectiveLiked => _liked ?? false;
+
+  @override
+  void dispose() {
+    _replyInput.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleLike() async {
+    if (_busy || !widget.canWrite) return;
+    final next = !_effectiveLiked;
+    setState(() {
+      _liked = next;
+      _diggCount = _effectiveDigg + (next ? 1 : -1);
+      _busy = true;
+    });
+    try {
+      await ParagraphCommentWriter.instance.digg(
+        bookId: widget.bookId,
+        commentId: comment.id,
+        liked: next,
+      );
+    } catch (error) {
+      // Roll back the optimistic state on failure.
+      setState(() {
+        _liked = !next;
+        _diggCount = _effectiveDigg + (next ? -1 : 1);
+      });
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(ParagraphCommentWriter.instance.messageOf(error)),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submitReply() async {
+    final text = _replyInput.text.trim();
+    if (text.isEmpty || _busy) return;
+    if (text.length > 200) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('最多200字')),
+        );
+      }
+      return;
+    }
+    final onReply = widget.onReply;
+    if (onReply == null) return;
+    setState(() => _busy = true);
+    try {
+      await onReply(comment.id, text, '', '');
+      _replyInput.clear();
+      if (mounted) setState(() => _replying = false);
+      // Re-expand replies to show the just-posted one.
+      _replies = null;
+      unawaited(_toggleReplies());
+      widget.onChanged?.call();
+    } catch (_) {
+      // Error toast already shown by the sheet.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除评论'),
+        content: const Text('确定删除这条评论？删除后无法恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final onDelete = widget.onDelete;
+    if (onDelete == null) return;
+    setState(() => _busy = true);
+    try {
+      await onDelete(comment.id);
+      if (mounted) setState(() => _deleted = true);
+      widget.onChanged?.call();
+    } catch (_) {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   /// Zero-reply comments get no collapsible footer (issue #173); the official
   /// list only appends one when replies remain.
@@ -460,6 +744,7 @@ class _CommentRowState extends State<_CommentRow> {
 
   @override
   Widget build(BuildContext context) {
+    if (_deleted) return const SizedBox.shrink();
     final time = comment.paragraphTime();
     final metaStyle = TextStyle(color: mutedColor, fontSize: 12.5, height: 1.3);
     return Padding(
@@ -523,6 +808,49 @@ class _CommentRowState extends State<_CommentRow> {
                     page: loaded,
                     textColor: textColor,
                     mutedColor: mutedColor,
+                    canWrite: widget.canWrite,
+                    bookId: widget.bookId,
+                    onChanged: widget.onChanged,
+                  ),
+                ],
+                if (_replying && widget.canWrite) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _replyInput,
+                          maxLines: 1,
+                          autofocus: true,
+                          style: TextStyle(color: textColor, fontSize: 13),
+                          decoration: InputDecoration(
+                            hintText: '回复 ${comment.userName.isEmpty ? '读者' : comment.userName}…',
+                            hintStyle: TextStyle(color: mutedColor, fontSize: 12),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            filled: true,
+                            fillColor: mutedColor.withValues(alpha: 0.08),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                          onSubmitted: (_) => unawaited(_submitReply()),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      TextButton(
+                        onPressed: _busy ? null : () => unawaited(_submitReply()),
+                        child: const Text('发送'),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() => _replying = false),
+                        child: const Text('取消'),
+                      ),
+                    ],
                   ),
                 ],
                 if (_failed) ...[
@@ -547,32 +875,64 @@ class _CommentRowState extends State<_CommentRow> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // The backend exposes counts but no reaction writes. Keep
-                    // these as read-only indicators, without fake tap handlers.
-                    Semantics(
-                      label: '${comment.diggCount}人点赞',
-                      excludeSemantics: true,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(LucideIcons.heart, size: 20, color: mutedColor),
-                          const SizedBox(width: 5),
-                          Text(
-                            comment.diggCount > 0
-                                ? formatCount(comment.diggCount)
-                                : '点赞',
-                            style: metaStyle,
-                          ),
-                        ],
+                    // Like: tappable when a live account is available, otherwise
+                    // a plain count (offline/injected caller).
+                    GestureDetector(
+                      key: ValueKey('reader-ideas-like-${comment.id}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.canWrite ? () => unawaited(_toggleLike()) : null,
+                      child: Semantics(
+                        label: '$_effectiveDigg人点赞',
+                        excludeSemantics: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.heart,
+                              size: 20,
+                              color: _effectiveLiked
+                                  ? HomePalette.accent
+                                  : mutedColor,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              _effectiveDigg > 0
+                                  ? formatCount(_effectiveDigg)
+                                  : '点赞',
+                              style: metaStyle,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 24),
-                    Icon(
-                      LucideIcons.heart_crack,
-                      size: 20,
-                      color: mutedColor,
-                      semanticLabel: '不喜欢',
-                    ),
+                    if (widget.canWrite) ...[
+                      const SizedBox(width: 16),
+                      GestureDetector(
+                        key: ValueKey('reader-ideas-reply-${comment.id}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _replying = !_replying),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(LucideIcons.message_circle, size: 19, color: mutedColor),
+                            const SizedBox(width: 5),
+                            Text('回复', style: metaStyle),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      GestureDetector(
+                        key: ValueKey('reader-ideas-delete-${comment.id}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => unawaited(_delete()),
+                        child: Icon(
+                          LucideIcons.trash,
+                          size: 19,
+                          color: mutedColor,
+                          semanticLabel: '删除',
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ],
@@ -590,10 +950,17 @@ class _ReplyList extends StatelessWidget {
   final Color textColor;
   final Color mutedColor;
 
+  final bool canWrite;
+  final String bookId;
+  final VoidCallback? onChanged;
+
   const _ReplyList({
     required this.page,
     required this.textColor,
     required this.mutedColor,
+    this.canWrite = false,
+    this.bookId = '',
+    this.onChanged,
   });
 
   @override
@@ -613,6 +980,9 @@ class _ReplyList extends StatelessWidget {
               reply: reply,
               textColor: textColor,
               mutedColor: mutedColor,
+              canWrite: canWrite,
+              bookId: bookId,
+              onChanged: onChanged,
             ),
           if (page.hasMore)
             Padding(
@@ -628,20 +998,117 @@ class _ReplyList extends StatelessWidget {
   }
 }
 
-class _ReplyTile extends StatelessWidget {
+class _ReplyTile extends StatefulWidget {
   final CommentReply reply;
   final Color textColor;
   final Color mutedColor;
+  final bool canWrite;
+  final String bookId;
+  final VoidCallback? onChanged;
 
   const _ReplyTile({
     required this.reply,
     required this.textColor,
     required this.mutedColor,
+    this.canWrite = false,
+    this.bookId = '',
+    this.onChanged,
   });
 
   @override
+  State<_ReplyTile> createState() => _ReplyTileState();
+}
+
+class _ReplyTileState extends State<_ReplyTile> {
+  bool? _liked;
+  int? _diggCount;
+  bool _deleted = false;
+  bool _busy = false;
+
+  CommentReply get reply => widget.reply;
+  int get _digg => _diggCount ?? reply.diggCount;
+  bool get _likedNow => _liked ?? false;
+
+  Future<void> _toggleLike() async {
+    if (_busy || !widget.canWrite) return;
+    final next = !_likedNow;
+    setState(() {
+      _liked = next;
+      _diggCount = _digg + (next ? 1 : -1);
+      _busy = true;
+    });
+    try {
+      await ParagraphCommentWriter.instance.digg(
+        bookId: widget.bookId,
+        commentId: reply.id,
+        liked: next,
+        isReply: true,
+      );
+    } catch (error) {
+      setState(() {
+        _liked = !next;
+        _diggCount = _digg + (next ? -1 : 1);
+      });
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(ParagraphCommentWriter.instance.messageOf(error)),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除回复'),
+        content: const Text('确定删除这条回复？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ParagraphCommentWriter.instance.delete(
+        bookId: widget.bookId,
+        commentId: reply.id,
+        isReply: true,
+      );
+      if (mounted) setState(() => _deleted = true);
+      widget.onChanged?.call();
+    } catch (error) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(ParagraphCommentWriter.instance.messageOf(error)),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (_deleted) return const SizedBox.shrink();
     final time = reply.relativeTime();
+    final metaStyle = TextStyle(color: widget.mutedColor, fontSize: 11.5);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -651,7 +1118,7 @@ class _ReplyTile extends StatelessWidget {
             key: ValueKey('reader_reply_avatar_${reply.id}'),
             url: reply.userAvatar,
             size: 22,
-            mutedColor: mutedColor,
+            mutedColor: widget.mutedColor,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -661,7 +1128,7 @@ class _ReplyTile extends StatelessWidget {
                 RichText(
                   text: TextSpan(
                     style: TextStyle(
-                      color: textColor,
+                      color: widget.textColor,
                       fontSize: 13.5,
                       height: 1.4,
                     ),
@@ -669,15 +1136,12 @@ class _ReplyTile extends StatelessWidget {
                       TextSpan(
                         text: reply.userName.isEmpty ? '读者' : reply.userName,
                         style: TextStyle(
-                          color: mutedColor,
+                          color: widget.mutedColor,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       if (time.isNotEmpty)
-                        TextSpan(
-                          text: '  $time',
-                          style: TextStyle(color: mutedColor, fontSize: 11.5),
-                        ),
+                        TextSpan(text: '  $time', style: metaStyle),
                       // Image-only replies would otherwise leave a blank line.
                       if (reply.text.isNotEmpty)
                         ...commentEmojiSpans('\n${reply.text}', fontSize: 13.5),
@@ -687,6 +1151,45 @@ class _ReplyTile extends StatelessWidget {
                 if (reply.imageUrls.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   CommentImages(imageUrls: reply.imageUrls),
+                ],
+                if (widget.canWrite) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => unawaited(_toggleLike()),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.heart,
+                              size: 14,
+                              color: _likedNow
+                                  ? HomePalette.accent
+                                  : widget.mutedColor,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _digg > 0 ? formatCount(_digg) : '赞',
+                              style: metaStyle,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => unawaited(_delete()),
+                        child: Icon(
+                          LucideIcons.trash,
+                          size: 14,
+                          color: widget.mutedColor,
+                          semanticLabel: '删除回复',
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ],
             ),
