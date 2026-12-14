@@ -115,6 +115,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
                 ? chapter.version
                 : ideaSnapshot.itemVersion,
             paraTextOf: _paragraphTextFor,
+            onPosted: _bumpParagraphIdeas,
             // Each bubble opens only that paragraph's comments.
             initialParaIndex: focusParaIndex,
             loadComments: (paragraph, cursor) async {
@@ -167,6 +168,43 @@ extension _ReaderPageIdeas on _ReaderPageState {
       }
     }
     return '';
+  }
+
+  /// 发段评成功后让该段气泡立即 +1（本地先行，服务端审核通过后自然对齐）。
+  void _bumpParagraphIdeas(int paraIndex) {
+    final current = _ideas;
+    final paragraphs = [...current.paragraphs];
+    final index = paragraphs.indexWhere((p) => p.paraIndex == paraIndex);
+    if (index >= 0) {
+      final p = paragraphs[index];
+      paragraphs[index] = ParagraphIdeas(
+        paraIndex: p.paraIndex,
+        count: p.count + 1,
+        commentIds: p.commentIds,
+        channelCounts: p.channelCounts,
+        userCount: p.userCount,
+        isAuthor: p.isAuthor,
+      );
+    } else {
+      paragraphs.add(ParagraphIdeas(paraIndex: paraIndex, count: 1));
+      paragraphs.sort((a, b) => a.paraIndex.compareTo(b.paraIndex));
+    }
+    final updated = ChapterIdeas(
+      itemVersion: current.itemVersion,
+      paragraphs: List.unmodifiable(paragraphs),
+    );
+    _setState(() {
+      _ideas = updated;
+      ++_ideasRevision;
+    });
+    // 同步本章缓存，切章回来不会被旧快照覆盖。
+    if (_index >= 0 && _index < widget.chapters.length) {
+      final chapter = widget.chapters[_index];
+      _ideasCache['${widget.bookId}\u0000${chapter.itemId}'] = (
+        version: chapter.version,
+        ideas: updated,
+      );
+    }
   }
 
   /// Loads one paragraph's comments.

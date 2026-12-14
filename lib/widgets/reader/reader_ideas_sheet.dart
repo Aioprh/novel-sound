@@ -43,6 +43,9 @@ class ReaderIdeasSheet extends StatefulWidget {
   /// 取某段原文，作为发段评的锚文本 para_content。
   final String Function(int paraIndex)? paraTextOf;
 
+  /// 发段评成功后回调，用于让正文该段气泡立即 +1 刷新。
+  final void Function(int paraIndex)? onPosted;
+
   const ReaderIdeasSheet({
     super.key,
     required this.ideas,
@@ -54,6 +57,7 @@ class ReaderIdeasSheet extends StatefulWidget {
     this.itemId = '',
     this.itemVersion = '',
     this.paraTextOf,
+    this.onPosted,
   });
 
   @override
@@ -129,14 +133,36 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
       );
       _composer.clear();
       if (!mounted) return;
+      _insertLocalComment(text);
+      widget.onPosted?.call(paragraph.paraIndex);
       _toast('评论已提交，审核通过后显示');
-      // Reload this paragraph so a newly visible comment appears.
-      unawaited(_load());
     } catch (error) {
       if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// 把刚发出的评论立即插入本地列表（带「审核中」标记），这样用户马上能
+  /// 看到自己发的；服务端审核通过后重载会以正式数据替换。
+  void _insertLocalComment(String text) {
+    final page = _page;
+    final local = BookComment(
+      id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+      text: text,
+      userName: '我',
+      createdAt: DateTime.now(),
+    );
+    setState(() {
+      _page = BookCommentPage(
+        comments: List.unmodifiable([local, ...?page?.comments]),
+        totalCount: (page?.totalCount ?? 0) + 1,
+        scoreCount: page?.scoreCount ?? 0,
+        scoreContext: page?.scoreContext ?? '',
+        hasMore: page?.hasMore ?? false,
+        nextOffset: page?.nextOffset ?? 0,
+      );
+    });
   }
 
   void _toast(String message) {
@@ -620,11 +646,24 @@ class _CommentRowState extends State<_CommentRow> {
     try {
       await onReply(comment.id, text, '', '');
       _replyInput.clear();
-      if (mounted) setState(() => _replying = false);
-      // Re-expand replies to show the just-posted one.
-      _replies = null;
-      unawaited(_toggleReplies());
-      widget.onChanged?.call();
+      if (!mounted) return;
+      // 本地立即插入这条回复（审核中），避免重载服务端列表时把刚发的冲掉。
+      final existing = _replies;
+      final local = CommentReply(
+        id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+        text: text,
+        userName: '我',
+        createdAt: DateTime.now(),
+      );
+      setState(() {
+        _replying = false;
+        _replies = CommentReplyPage(
+          replies: List.unmodifiable([...?existing?.replies, local]),
+          totalCount: (existing?.totalCount ?? comment.replyCount) + 1,
+          hasMore: existing?.hasMore ?? false,
+          cursor: existing?.cursor ?? '',
+        );
+      });
     } catch (_) {
       // Error toast already shown by the sheet.
     } finally {
@@ -749,6 +788,7 @@ class _CommentRowState extends State<_CommentRow> {
   @override
   Widget build(BuildContext context) {
     if (_deleted) return const SizedBox.shrink();
+    final isLocal = comment.id.startsWith('local_');
     final time = comment.paragraphTime();
     final metaStyle = TextStyle(color: mutedColor, fontSize: 12.5, height: 1.3);
     return Padding(
@@ -788,6 +828,13 @@ class _CommentRowState extends State<_CommentRow> {
                           color: HomePalette.accent,
                           fontSize: 11,
                         ),
+                      ),
+                    ],
+                    if (isLocal) ...[
+                      const SizedBox(width: 5),
+                      Text(
+                        '审核中',
+                        style: TextStyle(color: mutedColor, fontSize: 11),
                       ),
                     ],
                   ],
@@ -884,7 +931,9 @@ class _CommentRowState extends State<_CommentRow> {
                     GestureDetector(
                       key: ValueKey('reader-ideas-like-${comment.id}'),
                       behavior: HitTestBehavior.opaque,
-                      onTap: widget.canWrite ? () => unawaited(_toggleLike()) : null,
+                      onTap: widget.canWrite && !isLocal
+                          ? () => unawaited(_toggleLike())
+                          : null,
                       child: Semantics(
                         label: '$_effectiveDigg人点赞',
                         excludeSemantics: true,
@@ -909,7 +958,7 @@ class _CommentRowState extends State<_CommentRow> {
                         ),
                       ),
                     ),
-                    if (widget.canWrite) ...[
+                    if (widget.canWrite && !isLocal) ...[
                       const SizedBox(width: 16),
                       GestureDetector(
                         key: ValueKey('reader-ideas-reply-${comment.id}'),
@@ -1111,6 +1160,7 @@ class _ReplyTileState extends State<_ReplyTile> {
   @override
   Widget build(BuildContext context) {
     if (_deleted) return const SizedBox.shrink();
+    final isLocal = reply.id.startsWith('local_');
     final time = reply.relativeTime();
     final metaStyle = TextStyle(color: widget.mutedColor, fontSize: 11.5);
     return Padding(
@@ -1146,6 +1196,7 @@ class _ReplyTileState extends State<_ReplyTile> {
                       ),
                       if (time.isNotEmpty)
                         TextSpan(text: '  $time', style: metaStyle),
+                      if (isLocal) TextSpan(text: '  审核中', style: metaStyle),
                       // Image-only replies would otherwise leave a blank line.
                       if (reply.text.isNotEmpty)
                         ...commentEmojiSpans('\n${reply.text}', fontSize: 13.5),
@@ -1156,7 +1207,7 @@ class _ReplyTileState extends State<_ReplyTile> {
                   const SizedBox(height: 6),
                   CommentImages(imageUrls: reply.imageUrls),
                 ],
-                if (widget.canWrite) ...[
+                if (widget.canWrite && !isLocal) ...[
                   const SizedBox(height: 4),
                   Row(
                     children: [
