@@ -11,7 +11,7 @@ use crate::dispatch::{Request, Response};
 use crate::endpoints::Ctx;
 use crate::upstream::http::account_transport;
 
-const PROFILE_URL: &str = "https://fanqienovel.com/api/user/info/v2";
+const PROFILE_URL: &str = "https://fanqienovel.com/api/user/info/v2?aid=1967";
 const RESPONSE_LIMIT: usize = 2 * 1024 * 1024;
 
 #[derive(Deserialize)]

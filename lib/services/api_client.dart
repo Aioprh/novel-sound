@@ -908,6 +908,9 @@ class ApiClient {
         // every book tested. 43 (the official presenter's value) is accepted
         // but always yields an empty list; 39 matched only some books.
         'server_channel': '38',
+        // sort=0 最新优先：发完段评立刻能在第一页看到自己的新评论
+        // （sort=1 是热榜，会把新评论埋掉）。
+        'sort': '0',
         'para_index': '$paraIndex',
         'item_version': version,
         'count': '$count',

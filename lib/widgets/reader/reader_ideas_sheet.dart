@@ -150,21 +150,23 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
     }
     setState(() => _sending = true);
     try {
-      await ParagraphCommentWriter.instance.add(
+      final result = await ParagraphCommentWriter.instance.add(
         bookId: widget.bookId,
         itemId: widget.itemId,
         paraIndex: paragraph.paraIndex,
         paraContent: widget.paraTextOf?.call(paragraph.paraIndex) ?? '',
         text: text,
       );
+      final sentId = ParagraphCommentWriter.instance
+          .sentIdOf(result, reply: false);
       _composer.clear();
       if (!mounted) return;
-      _insertLocalComment(text);
+      _insertLocalComment(text, sentId);
       widget.onPosted?.call(paragraph.paraIndex);
       _toast('评论已发布');
-      // 评论无审核、发布即可见：立即与拉取服务端对齐，用真实条目（昵称/头像/
-      // comment_id，带回复与删除操作）替换本地占位；若服务端尚未返回则保留本地。
-      unawaited(_syncAfterPost());
+      // 响应已带真实 comment_id 时本地条目就是真实条目；仅在拿不到 id 的
+      // fallback 情况下，才拉一次服务端对齐替换本地占位。
+      if (sentId.isEmpty) unawaited(_syncAfterPost());
     } catch (error) {
       if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
     } finally {
@@ -174,14 +176,17 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
 
   /// 把刚发出的评论立即插入本地列表，这样用户马上能看到自己发的。
   /// 评论发布后即可见（无审核环节），列表重载时会以服务端数据对齐。
-  void _insertLocalComment(String text) {
+  void _insertLocalComment(String text, String sentId) {
     final page = _page;
     final local = BookComment(
-      id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+      id: sentId.isNotEmpty
+          ? sentId
+          : 'local_${DateTime.now().millisecondsSinceEpoch}',
       text: text,
       userName: _myName.isNotEmpty ? _myName : '我',
       userAvatar: _myAvatar,
       userId: _myUid,
+      canDelete: true,
       createdAt: DateTime.now(),
     );
     setState(() {
@@ -236,14 +241,14 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
   }
 
   /// Posts a reply to a comment (or to another reply when ids are given).
-  Future<void> _submitReply({
+  Future<String> _submitReply({
     required String commentId,
     required String text,
     String replyToUserId = '',
     String replyToReplyId = '',
   }) async {
     try {
-      await ParagraphCommentWriter.instance.reply(
+      final result = await ParagraphCommentWriter.instance.reply(
         bookId: widget.bookId,
         itemId: widget.itemId,
         commentId: commentId,
@@ -252,6 +257,7 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
         replyToReplyId: replyToReplyId,
       );
       if (mounted) _toast('回复已发布');
+      return ParagraphCommentWriter.instance.sentIdOf(result, reply: true);
     } catch (error) {
       if (mounted) _toast(ParagraphCommentWriter.instance.messageOf(error));
       rethrow;
@@ -541,6 +547,8 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
             replyLoader: widget.replyLoader,
             canWrite: _canWrite,
             myUid: _myUid,
+            myName: _myName,
+            myAvatar: _myAvatar,
             bookId: widget.bookId,
             itemId: widget.itemId,
             onReply: (commentId, text, replyToUserId, replyToReplyId) =>
@@ -601,6 +609,8 @@ class _CommentRow extends StatefulWidget {
   final Color textColor;
   final Color mutedColor;
   final String myUid;
+  final String myName;
+  final String myAvatar;
   final Future<CommentReplyPage> Function(String commentId)? replyLoader;
 
   /// Write capabilities. Null when the caller is offline.
@@ -608,8 +618,8 @@ class _CommentRow extends StatefulWidget {
   final String bookId;
   final String itemId;
 
-  /// (commentId, text, replyToUserId, replyToReplyId)
-  final Future<void> Function(
+  /// (commentId, text, replyToUserId, replyToReplyId) -> 服务端返回的 reply_id
+  final Future<String> Function(
     String commentId,
     String text,
     String replyToUserId,
@@ -624,6 +634,8 @@ class _CommentRow extends StatefulWidget {
     required this.mutedColor,
     this.replyLoader,
     this.myUid = '',
+    this.myName = '',
+    this.myAvatar = '',
     this.canWrite = false,
     this.bookId = '',
     this.itemId = '',
@@ -710,15 +722,20 @@ class _CommentRowState extends State<_CommentRow> {
     if (onReply == null) return;
     setState(() => _busy = true);
     try {
-      await onReply(comment.id, text, '', '');
+      final sentId = await onReply(comment.id, text, comment.userId, '');
       _replyInput.clear();
       if (!mounted) return;
       // 本地立即插入这条回复，避免重载服务端列表时把刚发的冲掉。
       final existing = _replies;
       final local = CommentReply(
-        id: 'local_${DateTime.now().millisecondsSinceEpoch}',
+        id: sentId.isNotEmpty
+            ? sentId
+            : 'local_${DateTime.now().millisecondsSinceEpoch}',
         text: text,
-        userName: '我',
+        userName: widget.myName.isNotEmpty ? widget.myName : '我',
+        userAvatar: widget.myAvatar,
+        userId: widget.myUid,
+        canDelete: true,
         createdAt: DateTime.now(),
       );
       setState(() {
@@ -730,7 +747,7 @@ class _CommentRowState extends State<_CommentRow> {
           cursor: existing?.cursor ?? '',
         );
       });
-      unawaited(_syncRepliesAfterPost());
+      if (sentId.isEmpty) unawaited(_syncRepliesAfterPost());
     } catch (_) {
       // Error toast already shown by the sheet.
     } finally {
@@ -785,6 +802,10 @@ class _CommentRowState extends State<_CommentRow> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    if (comment.id.startsWith('local_')) {
+      setState(() => _deleted = true);
+      return;
+    }
     final onDelete = widget.onDelete;
     if (onDelete == null) return;
     setState(() => _busy = true);
@@ -1232,6 +1253,10 @@ class _ReplyTileState extends State<_ReplyTile> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    if (reply.id.startsWith('local_')) {
+      setState(() => _deleted = true);
+      return;
+    }
     setState(() => _busy = true);
     try {
       await ParagraphCommentWriter.instance.delete(
